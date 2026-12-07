@@ -25,6 +25,8 @@ Android Auto zeigt nachträglich installierte Apps mit der Car App Library (wie 
 5. Prüfen: `adb shell pm list packages -i app.topomaps` muss `installer=com.android.vending` zeigen.
 6. Android Auto beenden erzwingen, unter „Launcher anpassen“ TopoMaps aktivieren, neu mit dem Auto verbinden.
 
+Bequemer: [`install/topomaps-installieren.bat`](install/topomaps-installieren.bat) (Windows) bzw. [`install/topomaps-installieren.sh`](install/topomaps-installieren.sh) (macOS/Linux) in den Platform-Tools-Ordner legen und starten – lädt die neueste Version und installiert sie richtig.
+
 Updates immer auf diese Weise installieren – eine Installation über den Browser setzt die Quelle zurück, und TopoMaps verschwindet wieder aus Android Auto.
 
 ## Bedienung
