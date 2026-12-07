@@ -17,55 +17,106 @@
 
   // ---------- slope ("snowboardable") raster, computed on the device ----------
   // Classes in degrees: 10–20 blue, 20–30 red, 30–40 purple, >40 faint grey. Flat colours, no shading.
-  const SLOPE_CLASSES = [
-    [10, [61, 139, 255]],
-    [20, [229, 72, 77]],
-    [30, [155, 92, 255]],
-    [40, [140, 140, 140]],
+  // The DEM ends at z13; deeper tiles sample the z13 slope field bilinearly and blend the class
+  // colours across ±1.5°, so edges stay smooth instead of turning into big pixels.
+  const SLOPE_STOPS = [ // [deg, r, g, b, a]
+    [10, 61, 139, 255, 150],
+    [20, 229, 72, 77, 150],
+    [30, 155, 92, 255, 150],
+    [40, 140, 140, 140, 70],
   ];
-  function slopeColor(deg) {
-    let c = null;
-    for (const [min, rgb] of SLOPE_CLASSES) if (deg >= min) c = rgb;
-    return c;
+  const BLEND = 1.5;
+  function slopeRGBA(deg, out) {
+    if (deg < SLOPE_STOPS[0][0] - BLEND) { out[3] = 0; return; }
+    let i = 0;
+    while (i < SLOPE_STOPS.length - 1 && deg >= SLOPE_STOPS[i + 1][0]) i++;
+    const cur = SLOPE_STOPS[i];
+    const prev = i > 0 ? SLOPE_STOPS[i - 1] : [0, cur[1], cur[2], cur[3], 0];
+    const next = SLOPE_STOPS[i + 1];
+    let t = 1, a = cur, b = cur;
+    if (deg < cur[0] + BLEND) { a = prev; b = cur; t = (deg - (cur[0] - BLEND)) / (2 * BLEND); }
+    else if (next && deg > next[0] - BLEND) { a = cur; b = next; t = (deg - (next[0] - BLEND)) / (2 * BLEND); }
+    t = Math.max(0, Math.min(1, t));
+    for (let k = 0; k < 4; k++) out[k] = a[k + 1] + (b[k + 1] - a[k + 1]) * t;
   }
+
+  const DEM_MAX = 13;
+  const gridCache = new Map(); // "z/x/y" -> Promise<{slope, ele, W}>
+  async function demGrid(z, x, y, signal) {
+    const key = `${z}/${x}/${y}`;
+    if (gridCache.has(key)) return gridCache.get(key);
+    const p = (async () => {
+      const url = DEM_URL.replace("{z}", z).replace("{x}", x).replace("{y}", y);
+      const res = await fetch(url, { signal });
+      if (!res.ok) throw new Error("dem " + res.status);
+      const bmp = await createImageBitmap(await res.blob());
+      const W = bmp.width, H = bmp.height;
+      const cv = new OffscreenCanvas(W, H);
+      const g = cv.getContext("2d", { willReadFrequently: true });
+      g.drawImage(bmp, 0, 0);
+      const src = g.getImageData(0, 0, W, H).data;
+      const ele = new Float32Array(W * H);
+      for (let i = 0, j = 0; i < ele.length; i++, j += 4) ele[i] = src[j] * 256 + src[j + 1] + src[j + 2] / 256 - 32768;
+      const n = Math.PI - (2 * Math.PI * (y + 0.5)) / Math.pow(2, z);
+      const mpp = (40075016.686 * Math.cos(Math.atan(Math.sinh(n)))) / (W * Math.pow(2, z));
+      const at = (xx, yy) => ele[Math.min(H - 1, Math.max(0, yy)) * W + Math.min(W - 1, Math.max(0, xx))];
+      const slope = new Float32Array(W * H);
+      for (let yy = 0; yy < H; yy++) {
+        for (let xx = 0; xx < W; xx++) {
+          const a = at(xx - 1, yy - 1), b = at(xx, yy - 1), c = at(xx + 1, yy - 1);
+          const d = at(xx - 1, yy), f = at(xx + 1, yy);
+          const gg = at(xx - 1, yy + 1), h = at(xx, yy + 1), k = at(xx + 1, yy + 1);
+          const dzdx = ((c + 2 * f + k) - (a + 2 * d + gg)) / (8 * mpp);
+          const dzdy = ((gg + 2 * h + k) - (a + 2 * b + c)) / (8 * mpp);
+          slope[yy * W + xx] = (Math.atan(Math.sqrt(dzdx * dzdx + dzdy * dzdy)) * 180) / Math.PI;
+        }
+      }
+      return { slope, ele, W };
+    })();
+    gridCache.set(key, p);
+    p.catch(() => gridCache.delete(key));
+    if (gridCache.size > 48) gridCache.delete(gridCache.keys().next().value);
+    return p;
+  }
+
+  function bilinear(arr, W, fx, fy) {
+    fx = Math.max(0, Math.min(W - 1.001, fx)); fy = Math.max(0, Math.min(W - 1.001, fy));
+    const x0 = fx | 0, y0 = fy | 0, tx = fx - x0, ty = fy - y0, i = y0 * W + x0;
+    const top = arr[i] + (arr[i + 1] - arr[i]) * tx;
+    const bot = arr[i + W] + (arr[i + W + 1] - arr[i + W]) * tx;
+    return top + (bot - top) * ty;
+  }
+
+  const OUT = 512; // rendered at 2× for crisp, smooth edges
   async function slopeTile(z, x, y, minEle, signal) {
-    const url = DEM_URL.replace("{z}", z).replace("{x}", x).replace("{y}", y);
-    const res = await fetch(url, { signal });
-    if (!res.ok) throw new Error("dem " + res.status);
-    const bmp = await createImageBitmap(await res.blob());
-    const W = bmp.width, H = bmp.height;
-    const cv = new OffscreenCanvas(W, H);
-    const g = cv.getContext("2d", { willReadFrequently: true });
-    g.drawImage(bmp, 0, 0);
-    const src = g.getImageData(0, 0, W, H).data;
-    const ele = new Float32Array(W * H);
-    for (let i = 0, j = 0; i < ele.length; i++, j += 4) ele[i] = src[j] * 256 + src[j + 1] + src[j + 2] / 256 - 32768;
-    // metres per pixel at this tile's latitude
-    const n = Math.PI - (2 * Math.PI * (y + 0.5)) / Math.pow(2, z);
-    const lat = Math.atan(Math.sinh(n));
-    const mpp = (40075016.686 * Math.cos(lat)) / (W * Math.pow(2, z));
-    const out = g.createImageData(W, H);
-    const o = out.data;
-    const at = (xx, yy) => ele[Math.min(H - 1, Math.max(0, yy)) * W + Math.min(W - 1, Math.max(0, xx))];
-    for (let yy = 0; yy < H; yy++) {
-      for (let xx = 0; xx < W; xx++) {
-        const e = ele[yy * W + xx];
-        if (e < minEle) continue;
-        // Horn's method
-        const a = at(xx - 1, yy - 1), b = at(xx, yy - 1), c = at(xx + 1, yy - 1);
-        const d = at(xx - 1, yy), f = at(xx + 1, yy);
-        const gg = at(xx - 1, yy + 1), h = at(xx, yy + 1), k = at(xx + 1, yy + 1);
-        const dzdx = ((c + 2 * f + k) - (a + 2 * d + gg)) / (8 * mpp);
-        const dzdy = ((gg + 2 * h + k) - (a + 2 * b + c)) / (8 * mpp);
-        const deg = (Math.atan(Math.sqrt(dzdx * dzdx + dzdy * dzdy)) * 180) / Math.PI;
-        const col = slopeColor(deg);
-        if (!col) continue;
-        const q = (yy * W + xx) * 4;
-        o[q] = col[0]; o[q + 1] = col[1]; o[q + 2] = col[2];
-        o[q + 3] = deg >= 40 ? 70 : 150;
+    const dz = Math.max(0, z - DEM_MAX);
+    const pz = z - dz, scale = 1 << dz;
+    const px = Math.floor(x / scale), py = Math.floor(y / scale);
+    const { slope, ele, W } = await demGrid(pz, px, py, signal);
+    const ox = (x - px * scale) * (W / scale), oy = (y - py * scale) * (W / scale);
+    const step = W / scale / OUT;
+    const cv = new OffscreenCanvas(OUT, OUT);
+    const g = cv.getContext("2d");
+    const img = g.createImageData(OUT, OUT);
+    const o = img.data, c = [0, 0, 0, 0];
+    const snowOnly = minEle > -1000;
+    for (let yy = 0; yy < OUT; yy++) {
+      const fy = oy + (yy + 0.5) * step - 0.5;
+      for (let xx = 0; xx < OUT; xx++) {
+        const fx = ox + (xx + 0.5) * step - 0.5;
+        let fade = 1;
+        if (snowOnly) {
+          const e = bilinear(ele, W, fx, fy);
+          fade = Math.max(0, Math.min(1, (e - minEle + 20) / 40));
+          if (fade === 0) continue;
+        }
+        slopeRGBA(bilinear(slope, W, fx, fy), c);
+        if (c[3] <= 0) continue;
+        const q = (yy * OUT + xx) * 4;
+        o[q] = c[0]; o[q + 1] = c[1]; o[q + 2] = c[2]; o[q + 3] = c[3] * fade;
       }
     }
-    g.putImageData(out, 0, 0);
+    g.putImageData(img, 0, 0);
     const blob = await cv.convertToBlob({ type: "image/png" });
     return await blob.arrayBuffer();
   }
@@ -141,6 +192,7 @@
     slopeSnowOnly: true,  // only above the snow line
     snow: true,           // snow tint above the snow line
     snowline: 1500,       // m
+    peakLabels: true,     // mountain peak names + height
     placeLabels: true,    // city / town names
     placeLevel: 2,        // 1 big cities, 2 + towns, 3 + villages, 4 everything
     travelMode: "car",    // car | bike | foot
@@ -212,6 +264,7 @@
       "me-accuracy": { "circle-color": P.route },
       "place-label": { "text-color": ["match", ["get", "class"], ["city", "town"], P.place, P.placeMinor], "text-halo-color": P.bg },
       "traffic-dot": { "circle-stroke-color": P.bg },
+      "peak-label": { "text-color": P.placeMinor, "text-halo-color": P.bg, "icon-color": P.placeMinor },
     };
     for (const [cls, key, stops] of ROADS) p["road-" + cls[0]] = { "line-color": P[key], "line-width": w(stops, s.roadWidth) };
     for (const [cls, , stops] of ROADS.slice(4)) p["case-" + cls[0]] = { "line-color": P.casing, "line-width": w(casingStops(stops), s.roadWidth) };
@@ -258,9 +311,9 @@
   function applySlope(map, s, prev) {
     try {
       if (!map.getSource("slope")) {
-        map.addSource("slope", { type: "raster", tiles: [slopeUrl(s)], tileSize: 256, minzoom: 9, maxzoom: 13 });
+        map.addSource("slope", { type: "raster", tiles: [slopeUrl(s)], tileSize: 256, minzoom: 9, maxzoom: 16 });
         map.addLayer({ id: "slope", type: "raster", source: "slope", minzoom: 9,
-          paint: { "raster-opacity": 0.6, "raster-fade-duration": 150, "raster-resampling": "nearest" } }, "contour-minor");
+          paint: { "raster-opacity": 0.6, "raster-fade-duration": 150, "raster-resampling": "linear" } }, "contour-minor");
       } else if (prev && (prev.slopeSnowOnly !== s.slopeSnowOnly || (s.slopeSnowOnly && prev.snowline !== s.snowline))) {
         map.getSource("slope").setTiles([slopeUrl(s)]);
       }
@@ -402,6 +455,25 @@
           paint: { "text-halo-width": 2 },
         },
         {
+          id: "peak-label", type: "symbol", source: "omt", "source-layer": "mountain_peak", minzoom: 9,
+          filter: ["match", ["get", "class"], ["peak", "volcano"], true, false],
+          layout: {
+            visibility: s.peakLabels ? "visible" : "none",
+            "icon-image": "peak", "icon-size": 0.5, "icon-anchor": "bottom",
+            "text-field": ["format",
+              ["coalesce", ["get", "name:de"], ["get", "name"], ""], {},
+              "\n", {},
+              ["case", ["has", "ele"], ["concat", ["to-string", ["get", "ele"]], " m"], ""], { "font-scale": 0.85 }],
+            "text-font": ["Noto Sans Italic"],
+            "text-size": ["interpolate", ["linear"], ["zoom"], 9, 11, 14, 13],
+            "text-anchor": "top", "text-offset": [0, 0.2],
+            "text-max-width": 9,
+            "symbol-sort-key": ["coalesce", ["get", "rank"], 99],
+            "text-optional": true,
+          },
+          paint: { "text-halo-width": 1.8 },
+        },
+        {
           id: "traffic-dot", type: "circle", source: "traffic",
           paint: {
             "circle-radius": ["interpolate", ["linear"], ["zoom"], 6, 6, 14, 11],
@@ -448,6 +520,8 @@
     }
     if (map.setSky) map.setSky(skySpec(P));
     if (map.getLayer("contour-label")) map.setLayoutProperty("contour-label", "visibility", s.contourLabels ? "visible" : "none");
+    if (map.getLayer("peak-label")) map.setLayoutProperty("peak-label", "visibility", s.peakLabels ? "visible" : "none");
+    if (!map.hasImage("peak")) map.addImage("peak", peakImage(), { pixelRatio: 2, sdf: true });
     if (map.getLayer("place-label")) {
       map.setLayoutProperty("place-label", "visibility", s.placeLabels ? "visible" : "none");
       map.setFilter("place-label", placeFilter(s.placeLevel));
@@ -463,6 +537,16 @@
     return P;
   }
 
+  // Small summit triangle (SDF so it takes the theme colour)
+  function peakImage() {
+    const w = 28, h = 24, c = document.createElement("canvas");
+    c.width = w; c.height = h;
+    const g = c.getContext("2d");
+    g.beginPath(); g.moveTo(w / 2, 3); g.lineTo(w - 4, h - 3); g.lineTo(4, h - 3); g.closePath();
+    g.fillStyle = "#000"; g.fill();
+    return g.getImageData(0, 0, w, h);
+  }
+
   // Location puck drawn on a canvas (no external images needed)
   function puckImage(P) {
     const s = 96, c = document.createElement("canvas");
@@ -476,5 +560,5 @@
     return g.getImageData(0, 0, s, s);
   }
 
-  window.TopoStyle = { buildStyle, applySettings, puckImage, palette, loadSettings, saveSettings, DEFAULTS, ACCENTS };
+  window.TopoStyle = { buildStyle, applySettings, puckImage, peakImage, palette, loadSettings, saveSettings, DEFAULTS, ACCENTS };
 })();

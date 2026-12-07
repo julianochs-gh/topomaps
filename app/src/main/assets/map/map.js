@@ -42,6 +42,7 @@
   map.addControl(new maplibregl.AttributionControl({ compact: true }), "top-right");
   map.on("styleimagemissing", (e) => {
     if (e.id === "puck" && !map.hasImage("puck")) map.addImage("puck", S.puckImage(S.palette(settings, themeName())), { pixelRatio: 2 });
+    if (e.id === "peak" && !map.hasImage("peak")) map.addImage("peak", S.peakImage(), { pixelRatio: 2, sdf: true });
   });
 
   const state = {
@@ -441,7 +442,7 @@
   const RANGES = ["contourWidth", "contourOpacity", "roadWidth", "exaggeration", "navPitch", "browsePitch", "snowline"];
   const fmtOf = (k, v) => (k.endsWith("Pitch") ? Math.round(v) + "°" : k === "snowline" ? Math.round(v) + " m" : fmt(v));
   const SEGS = ["contourSpacing", "theme", "placeLevel"];
-  const SWITCHES = ["contourLabels", "nav3d", "placeLabels", "snow", "slope", "slopeSnowOnly"];
+  const SWITCHES = ["contourLabels", "nav3d", "placeLabels", "snow", "slope", "slopeSnowOnly", "peakLabels"];
 
   function syncSettingsUi() {
     for (const k of RANGES) {
