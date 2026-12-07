@@ -188,6 +188,14 @@
       <label class="set-row"><span>Neigung beim Erkunden</span><input type="range" id="st-browsePitch" min="20" max="78" step="1"><output></output></label>
       <label class="set-row"><span>Geländeüberhöhung</span><input type="range" id="st-exaggeration" min="1" max="3" step="0.1"><output></output></label>
 
+      <div class="set-group">Android Auto</div>
+      <p class="note">TopoMaps erscheint im Auto erst, wenn in Android Auto die Entwicklereinstellungen aktiv sind (zehnmal auf „Version“ tippen) und dort „Unbekannte Quellen“ eingeschaltet ist.</p>
+      <button id="set-carlog" class="btn ghost wide" type="button">Diagnoseprotokoll anzeigen</button>
+      <div id="carlog" hidden>
+        <pre id="carlog-text"></pre>
+        <div class="s-row"><button id="carlog-copy" class="btn ghost" type="button">Kopieren</button><button id="carlog-clear" class="btn ghost" type="button">Leeren</button></div>
+      </div>
+
       <button id="set-reset" class="btn ghost wide" type="button">Auf Standard zurücksetzen</button>
     </div>
   </div>

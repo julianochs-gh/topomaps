@@ -9,6 +9,10 @@ import android.hardware.display.VirtualDisplay
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import android.view.WindowManager
+import android.webkit.ConsoleMessage
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.WebChromeClient
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -43,6 +47,7 @@ class CarMapRenderer(
     private val main = Handler(Looper.getMainLooper())
 
     private var width = 0
+    private var lastContainer: SurfaceContainer? = null
     private var height = 0
     private var dpi = 0
     private var density = 1f
@@ -75,6 +80,7 @@ class CarMapRenderer(
 
     override fun onCreate(owner: LifecycleOwner) {
         car.getCarService(AppManager::class.java).setSurfaceCallback(this)
+        CarLog.i("Kartenfläche angefordert (Car-API ${car.carAppApiLevel})")
     }
 
     override fun onDestroy(owner: LifecycleOwner) {
@@ -84,7 +90,9 @@ class CarMapRenderer(
     // ---------------- SurfaceCallback ----------------
 
     override fun onSurfaceAvailable(container: SurfaceContainer) {
-        val surface = container.surface ?: return
+        val surface = container.surface
+        if (surface == null) { CarLog.e("Fläche ohne Surface"); return }
+        lastContainer = container
         val sameGeometry = display != null && container.width == width &&
             container.height == height && container.dpi == dpi
         width = container.width
@@ -102,20 +110,28 @@ class CarMapRenderer(
             DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY,
         )
         display = vd
-        val p = Presentation(car, vd.display)
-        val wv = createWebView(p.context)
-        p.setContentView(wv)
+        CarLog.i("Fläche ${width}x$height, ${dpi} dpi – Karte wird erstellt")
         try {
+            val p = Presentation(car, vd.display)
+            // WebGL (MapLibre) needs a hardware-accelerated window; a window created from a
+            // service context does not get one by default.
+            p.window?.setFlags(
+                WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
+                WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
+            )
+            val wv = createWebView(p.context)
+            p.setContentView(wv)
             p.show()
-        } catch (e: Exception) {
-            Log.e(TAG, "Presentation failed", e)
-            return
+            presentation = p
+            webView = wv
+            CarLog.i("Kartenfenster angezeigt")
+        } catch (e: Throwable) {
+            CarLog.e("Kartenfenster fehlgeschlagen", e)
         }
-        presentation = p
-        webView = wv
     }
 
     override fun onSurfaceDestroyed(container: SurfaceContainer) {
+        lastContainer = null
         // Keep the WebView alive; just detach the surface so the map survives template changes.
         display?.surface = null
     }
@@ -224,6 +240,27 @@ class CarMapRenderer(
                 override fun shouldInterceptRequest(
                     view: WebView, request: WebResourceRequest,
                 ): WebResourceResponse? = loader.shouldInterceptRequest(request.url)
+
+                override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                    CarLog.e("WebView-Prozess beendet (crash=${detail.didCrash()}), Karte wird neu erstellt")
+                    main.post {
+                        release()
+                        width = 0
+                        lastContainer?.let { onSurfaceAvailable(it) }
+                    }
+                    return true
+                }
+            }
+            webChromeClient = object : WebChromeClient() {
+                override fun onConsoleMessage(m: ConsoleMessage): Boolean {
+                    val lvl = m.messageLevel()
+                    if (lvl == ConsoleMessage.MessageLevel.ERROR || lvl == ConsoleMessage.MessageLevel.WARNING) {
+                        val txt = m.message()
+                        if (!txt.contains("Failed to load resource") && !txt.contains("same source for a color-relief"))
+                            CarLog.i("JS ${lvl.name.lowercase()}: ${txt.take(200)} (${m.sourceId().substringAfterLast('/')}:${m.lineNumber()})")
+                    }
+                    return true
+                }
             }
             addJavascriptInterface(Bridge(), "TopoBridge")
             loadUrl("https://appassets.androidplatform.net/assets/map/index.html?mode=car")
@@ -233,6 +270,7 @@ class CarMapRenderer(
     private inner class Bridge {
         @JavascriptInterface
         fun onMapReady() {
+            CarLog.i("Karte geladen")
             main.post {
                 ready = true
                 pushPadding()

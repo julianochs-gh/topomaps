@@ -205,5 +205,8 @@ html[data-theme="light"] .swatches button { background: var(--sw-l); }
 #tr-list .t-sub { font-size: 13px; color: var(--muted); }
 #tr-list button { height: 36px; padding: 0 10px; border: 0; border-radius: 10px; background: var(--chip); color: var(--ink); font: inherit; font-size: 13px; }
 
+#carlog pre { white-space: pre-wrap; word-break: break-word; font-size: 11.5px; line-height: 1.4; max-height: 40vh; overflow: auto;
+  background: var(--chip); border-radius: 12px; padding: 10px; margin: 10px 0; }
+
 [hidden] { display: none !important; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

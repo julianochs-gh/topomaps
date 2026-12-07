@@ -77,7 +77,11 @@ class NavController(
     /** Computes a route to [place] and shows it on the map. */
     suspend fun preview(place: Place): Route {
         val from = here() ?: throw IllegalStateException("Noch kein GPS-Standort")
-        val r = withContext(Dispatchers.IO) { Router.route(from, place.coord) }
+        val r = try {
+            withContext(Dispatchers.IO) { Router.route(from, place.coord) }
+        } catch (e: Exception) {
+            CarLog.e("Routing fehlgeschlagen", e); throw e
+        }
         route = r
         dest = place
         renderer.addHistory(place)
@@ -97,6 +101,7 @@ class NavController(
 
     fun start() {
         val r = route ?: return
+        CarLog.i("Navigation gestartet: ${dest?.name}")
         navManager.navigationStarted()
         navigating = true
         tracker = Tracker(r)

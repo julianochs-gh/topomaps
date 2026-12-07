@@ -14,6 +14,18 @@ import androidx.lifecycle.lifecycleScope
 import app.topomaps.nav.LocationHub
 
 class TopoCarAppService : CarAppService() {
+    override fun onCreate() {
+        super.onCreate()
+        CarLog.init(this)
+        CarLog.i("Android Auto verbunden")
+        // Record crashes in the car session so they show up in the phone's diagnostic log
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { t, e ->
+            CarLog.e("Absturz", e)
+            previous?.uncaughtException(t, e)
+        }
+    }
+
     // Personal sideloaded app: accept every Android Auto host.
     override fun createHostValidator(): HostValidator = HostValidator.ALLOW_ALL_HOSTS_VALIDATOR
 
@@ -29,6 +41,7 @@ class TopoSession : Session() {
     }
 
     override fun onCreateScreen(intent: Intent): Screen {
+        CarLog.i("Sitzung gestartet, Bildschirm ${carContext.resources.displayMetrics.widthPixels}px, dunkel=${carContext.isDarkMode}")
         val renderer = CarMapRenderer(carContext, lifecycle).also { this.renderer = it }
         val nav = NavController(carContext, renderer, lifecycleScope)
 

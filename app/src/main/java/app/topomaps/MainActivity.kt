@@ -43,6 +43,12 @@ class MainActivity : ComponentActivity() {
     /** Small bridge so the page can say when it is ready for shared GPX files. */
     private inner class PhoneBridge {
         @JavascriptInterface
+        fun getCarLog(): String = app.topomaps.car.CarLog.read(this@MainActivity)
+
+        @JavascriptInterface
+        fun clearCarLog() = app.topomaps.car.CarLog.clear(this@MainActivity)
+
+        @JavascriptInterface
         fun onWebReady() {
             runOnUiThread {
                 webReady = true

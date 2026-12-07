@@ -643,6 +643,16 @@
       applySettings(prev);
       syncSettingsUi();
     });
+    const showCarLog = () => {
+      const txt = bridge && bridge.getCarLog ? bridge.getCarLog() : "";
+      $("carlog-text").textContent = txt || (bridge && bridge.getCarLog ? "Noch keine Einträge – TopoMaps einmal in Android Auto öffnen." : "Nur in der Android-App verfügbar.");
+      $("carlog").hidden = false;
+    };
+    $("set-carlog").addEventListener("click", showCarLog);
+    $("carlog-copy").addEventListener("click", async () => {
+      try { await navigator.clipboard.writeText($("carlog-text").textContent); toast("Protokoll kopiert"); } catch (e) { toast("Kopieren nicht möglich"); }
+    });
+    $("carlog-clear").addEventListener("click", () => { if (bridge && bridge.clearCarLog) bridge.clearCarLog(); showCarLog(); });
     $("btn-settings").addEventListener("click", () => {
       hideResults();
       syncSettingsUi();
