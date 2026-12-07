@@ -42,6 +42,15 @@ class MainActivity : ComponentActivity() {
 
     /** Small bridge so the page can say when it is ready for shared GPX files. */
     private inner class PhoneBridge {
+        /** Keep the display on only while navigating (saves battery otherwise). */
+        @JavascriptInterface
+        fun setKeepScreenOn(on: Boolean) {
+            runOnUiThread {
+                if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            }
+        }
+
         @JavascriptInterface
         fun getCarLog(): String = app.topomaps.car.CarLog.read(this@MainActivity)
 
@@ -68,7 +77,6 @@ class MainActivity : ComponentActivity() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
         val loader = WebViewAssetLoader.Builder()
             .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
@@ -213,5 +221,16 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() { super.onResume(); web.onResume() }
     override fun onPause() { web.onPause(); super.onPause() }
+
+    // Stop the phone map's GPS while the app is in the background (Android Auto has its own)
+    override fun onStart() {
+        super.onStart()
+        if (::web.isInitialized) web.evaluateJavascript("window.topoApp && topoApp.setActive(true)", null)
+    }
+
+    override fun onStop() {
+        if (::web.isInitialized) web.evaluateJavascript("window.topoApp && topoApp.setActive(false)", null)
+        super.onStop()
+    }
     override fun onDestroy() { web.destroy(); super.onDestroy() }
 }

@@ -66,13 +66,8 @@ class CarMapRenderer(
     var accent: Int = 0xFF46D6C4.toInt()
         private set
 
-    /** Dark, accent-tinted colour for the guidance card (white text stays readable). */
-    fun bannerColor(): Int {
-        val bg = 0x0B0F12
-        fun ch(c: Int, shift: Int) = (c shr shift) and 0xFF
-        fun blend(shift: Int) = (ch(accent, shift) * 0.42 + ch(bg, shift) * 0.58).toInt()
-        return (0xFF shl 24) or (blend(16) shl 16) or (blend(8) shl 8) or blend(0)
-    }
+    /** Neutral dark colour for the guidance card, matching the map panels (white text stays readable). */
+    fun bannerColor(): Int = 0xFF141B20.toInt()
 
     init {
         lifecycle.addObserver(this)

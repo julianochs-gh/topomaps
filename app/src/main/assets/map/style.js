@@ -645,14 +645,6 @@
         { id: "me-accuracy", type: "circle", source: "me",
           paint: { "circle-opacity": 0.08, "circle-radius": ["get", "accPx"],
                    "circle-pitch-alignment": "map" } },
-        {
-          id: "me", type: "symbol", source: "me",
-          layout: {
-            "icon-image": "puck", "icon-size": 0.5, "icon-rotate": ["get", "bearing"],
-            "icon-rotation-alignment": "map", "icon-pitch-alignment": "map",
-            "icon-allow-overlap": true, "icon-ignore-placement": true,
-          },
-        },
       ],
     };
     const dyn = dynamicPaint(s, P);

@@ -36,6 +36,8 @@
     center: [10.45, 51.16],
     zoom: 6,
     maxPitch: 80,
+    // Fewer pixels to render = less GPU work and battery; car screens are low-DPI anyway
+    pixelRatio: Math.min(window.devicePixelRatio || 1, CAR ? 1.25 : 2),
     attributionControl: false,
     fadeDuration: 150,
   });
@@ -114,15 +116,25 @@
   }
 
   // ---------------- drawing ----------------
+  // Position arrow: a DOM marker, moved every frame without re-processing map data
+  const puckEl = document.createElement("div");
+  puckEl.className = "puck";
+  puckEl.innerHTML = '<svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="30" class="halo"/><path d="M32 6 L52 54 L32 43 L12 54 Z" class="arrow"/></svg>';
+  const puck = new maplibregl.Marker({ element: puckEl, rotationAlignment: "map", pitchAlignment: "map" });
+  let puckAdded = false;
+
   function drawMe() {
+    if (!state.me) return;
     const src = map.getSource("me");
-    if (!src || !state.me) return;
-    const lat = state.me.coord[1];
-    src.setData({
-      type: "Feature",
-      geometry: { type: "Point", coordinates: state.me.coord },
-      properties: { bearing: state.me.bearing || 0, accPx: Math.min(200, (state.me.acc || 0) / mPerPx(lat, map.getZoom())) },
-    });
+    if (src) {
+      const lat = state.me.coord[1];
+      src.setData({
+        type: "Feature",
+        geometry: { type: "Point", coordinates: state.me.coord },
+        properties: { bearing: 0, accPx: Math.min(200, (state.me.acc || 0) / mPerPx(lat, map.getZoom())) },
+      });
+    }
+    if (!puckAdded) { puck.setLngLat(state.me.coord).setRotation(state.me.bearing || 0).addTo(map); puckAdded = true; }
   }
 
   function setDestPin(coord) {
@@ -139,17 +151,35 @@
                        : { type: "FeatureCollection", features: [] });
   }
 
+  // Padding that keeps the arrow in the lower third while navigating
+  function followPadding() {
+    const pad = Object.assign({}, state.padding);
+    if (!CAR && state.navigating) {
+      const sh = $("sheet");
+      if (sh && !sh.hidden) pad.bottom += sh.offsetHeight + 12;
+      const bn = $("banner");
+      if (bn && !bn.hidden) pad.top += bn.offsetHeight + 12;
+    }
+    if (state.navigating) {
+      const H = map.getContainer().clientHeight;
+      const avail = Math.max(0, H - pad.top - pad.bottom);
+      pad.top += Math.round(avail * 0.5); // centre of the rest sits at ~75 % of the free height
+    }
+    return pad;
+  }
+
   function camera(immediate) {
     if (!state.follow || !state.me) return;
+    if (!immediate) return; // continuous following is handled by the animator (smooth, frame-capped)
     const nav = state.navigating;
-    const pad = Object.assign({}, state.padding);
-    if (nav) pad.top += Math.round((map.getContainer().clientHeight - pad.top - pad.bottom) * 0.35);
+    const pad = followPadding();
+    anim.holdUntil = performance.now() + 650;
     const opts = {
-      center: state.me.coord,
-      bearing: nav ? state.me.bearing || map.getBearing() : (state.view3d ? map.getBearing() : 0),
+      center: anim.pos || state.me.coord,
+      bearing: nav ? anim.bearing : (state.view3d ? map.getBearing() : 0),
       pitch: targetPitch(),
       padding: pad,
-      duration: immediate ? 600 : 900,
+      duration: 600,
       easing: (t) => t,
       essential: true,
     };
@@ -215,14 +245,54 @@
   map.on("zoomend", drawMe);
   window.__topo = { map, state, overlays }; // debugging / automated checks
 
+  // ---- Smooth movement: interpolate between GPS fixes, frame-capped to save battery ----
+  const anim = { pos: null, bearing: 0, from: null, to: null, fromB: 0, toB: 0, fromZ: null, toZ: null,
+    t0: 0, dur: 1000, lastFix: 0, raf: 0, lastFrame: 0, holdUntil: 0 };
+  const angDiff = (a, b) => ((b - a + 540) % 360) - 180;
+
+  function startAnim(coord, bearing) {
+    const now = performance.now();
+    anim.from = anim.pos || coord;
+    anim.to = coord;
+    anim.fromB = anim.bearing; anim.toB = bearing;
+    anim.fromZ = map.getZoom();
+    anim.toZ = state.navigating && settings.navAutoZoom && Date.now() >= state.userZoomUntil ? navZoom() : null;
+    anim.dur = Math.max(300, Math.min(1600, anim.lastFix ? now - anim.lastFix : 1000));
+    anim.lastFix = now; anim.t0 = now;
+    if (!anim.raf) anim.raf = requestAnimationFrame(stepAnim);
+  }
+
+  function stepAnim(ts) {
+    anim.raf = 0;
+    if (!state.me || !anim.to) return;
+    const fps = state.navigating ? 24 : 12;
+    if (ts - anim.lastFrame < 1000 / fps) { anim.raf = requestAnimationFrame(stepAnim); return; }
+    anim.lastFrame = ts;
+    const t = Math.min(1, (ts - anim.t0) / anim.dur);
+    const pos = [anim.from[0] + (anim.to[0] - anim.from[0]) * t, anim.from[1] + (anim.to[1] - anim.from[1]) * t];
+    const moved = !anim.pos || N.haversine(anim.pos, pos) > 0.2 || Math.abs(angDiff(anim.bearing, anim.fromB + angDiff(anim.fromB, anim.toB) * t)) > 0.3;
+    anim.pos = pos;
+    anim.bearing = (anim.fromB + angDiff(anim.fromB, anim.toB) * t + 360) % 360;
+    if (moved) {
+      puck.setLngLat(pos).setRotation(anim.bearing);
+      if (state.follow && ts > anim.holdUntil && !map.isMoving()) {
+        const opts = { center: pos, padding: followPadding() };
+        if (state.navigating) opts.bearing = anim.bearing;
+        if (anim.toZ != null) opts.zoom = anim.fromZ + (anim.toZ - anim.fromZ) * t;
+        map.jumpTo(opts);
+      }
+    }
+    if (t < 1) anim.raf = requestAnimationFrame(stepAnim);
+  }
+
   function onLocation(coord, bearing, speed, acc) {
     const prev = state.me;
     let b = bearing;
     if ((b == null || isNaN(b) || (speed != null && speed < 1)) && prev) b = prev.bearing;
     state.me = { coord, bearing: b || 0, speed, acc };
     drawMe();
-    if (state.firstFix) { state.firstFix = false; camera(true); }
-    else camera(false);
+    if (state.firstFix) { state.firstFix = false; anim.pos = coord; anim.bearing = b || 0; camera(true); }
+    else startAnim(coord, b || 0);
     if (state.tracker) {
       const p = state.tracker.update(coord);
       if (p) {
@@ -239,13 +309,12 @@
     const el = $("speed");
     const isCarRoute = state.route && (CAR || state.route.mode === "car");
     if (!state.navigating || !isCarRoute || !state.me) { el.hidden = true; return; }
-    const kmh = state.me.speed != null && !isNaN(state.me.speed) ? Math.max(0, Math.round(state.me.speed * 3.6)) : null;
+    const kmh = state.me.speed != null && !isNaN(state.me.speed) ? state.me.speed * 3.6 : null;
     const lim = state.loc ? state.loc.maxspeed : 0;
+    if (!lim) { el.hidden = true; return; } // only useful when the limit is known
     const L = $("sp-limit");
-    L.hidden = !lim;
     L.classList.toggle("none", lim === -1);
     if (lim > 0) L.firstElementChild.textContent = lim;
-    $("sp-cur").firstElementChild.textContent = kmh == null ? "–" : kmh;
     el.classList.toggle("over", lim > 0 && kmh != null && kmh > lim + 3);
     if (CAR) {
       el.style.left = state.padding.left + 14 + "px";
@@ -307,9 +376,15 @@
   }
 
   // ---------------- Navigation (phone UI) ----------------
+  const MINOR_ROADS = ["road-path", "road-track", "road-service", "road-minor", "road-tertiary", "road-tunnel"];
   function setNavMode(on) {
     state.navigating = on;
     root.classList.toggle("nav", on);
+    if (state.styleReady) {
+      for (const id of MINOR_ROADS) if (map.getLayer(id)) map.setPaintProperty(id, "line-opacity", on ? 0.3 : (id === "road-tunnel" ? 0.35 : 1));
+      if (map.getLayer("road-label")) map.setPaintProperty("road-label", "text-opacity", on ? 0.55 : 1);
+    }
+    if (bridge && bridge.setKeepScreenOn) bridge.setKeepScreenOn(!!on);
     applyTerrain();
   }
 
@@ -817,7 +892,19 @@
         toast(`„${t.name}“ importiert`);
       } catch (e) { toast(e.message); }
     }
-    window.topoApp = { importGpx }; // called by Android for files shared from Komoot etc.
+    let watchId = null;
+    function startGps() {
+      if (watchId != null || !("geolocation" in navigator)) return;
+      watchId = navigator.geolocation.watchPosition(
+        (p) => onLocation([p.coords.longitude, p.coords.latitude], p.coords.heading, p.coords.speed, p.coords.accuracy),
+        (err) => toast("Standort nicht verfügbar: " + err.message),
+        { enableHighAccuracy: true, maximumAge: 1000, timeout: 20000 }
+      );
+    }
+    function stopGps() { if (watchId != null) { navigator.geolocation.clearWatch(watchId); watchId = null; } }
+    // Android calls this when the phone app goes to the background / comes back
+    function setActive(on) { if (on) startGps(); else if (!state.navigating) stopGps(); }
+    window.topoApp = { importGpx, setActive }; // called by Android
     $("btn-tracks").addEventListener("click", () => { hideResults(); renderTrackList(); $("tracks").hidden = false; $("bottom").hidden = true; });
     $("tr-close").addEventListener("click", () => { $("tracks").hidden = true; $("bottom").hidden = false; });
     $("tr-file").addEventListener("change", async (e) => {
@@ -861,13 +948,7 @@
     document.getElementById("map").addEventListener("contextmenu", (e) => e.preventDefault());
     initSettingsUi();
 
-    if ("geolocation" in navigator) {
-      navigator.geolocation.watchPosition(
-        (p) => onLocation([p.coords.longitude, p.coords.latitude], p.coords.heading, p.coords.speed, p.coords.accuracy),
-        (err) => toast("Standort nicht verfügbar: " + err.message),
-        { enableHighAccuracy: true, maximumAge: 1000, timeout: 20000 }
-      );
-    } else toast("Kein GPS verfügbar");
+    if ("geolocation" in navigator) startGps(); else toast("Kein GPS verfügbar");
   }
 
   // ---------------- Car API (called from Kotlin) ----------------

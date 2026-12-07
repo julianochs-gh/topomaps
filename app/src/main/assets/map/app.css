@@ -8,8 +8,8 @@
   --muted: #93a29e;
   --accent: #46d6c4;
   --on-accent: #06201d;
-  --banner: color-mix(in srgb, var(--accent) 24%, #0b0f12);
-  --banner-ink: #e9f3f1;
+  --banner: #141b20;
+  --banner-ink: #e9efe9;
   --shadow: rgba(0, 0, 0, .45);
   --warn: #ff8a5c;
   --safe-top: env(safe-area-inset-top, 0px);
@@ -123,8 +123,8 @@ html[data-theme="light"] #s-traffic { color: #c42b2b; }
   border: 1px solid var(--line); text-align: center; box-shadow: 0 4px 14px var(--shadow); }
 #sp-cur b { display: block; font-size: 24px; line-height: 1.05; color: var(--ink); }
 #sp-cur small { font-size: 11px; color: var(--muted); }
-#speed.over #sp-cur { background: #d7262e; border-color: #d7262e; }
-#speed.over #sp-cur b, #speed.over #sp-cur small { color: #fff; }
+#speed.over #sp-limit { animation: over 1s ease-in-out infinite alternate; }
+@keyframes over { to { transform: scale(1.12); box-shadow: 0 0 0 6px rgba(215,38,46,.35); } }
 html.car #speed { transform-origin: left bottom; transform: scale(1.15); }
 .btn { height: 48px; padding: 0 14px; border-radius: 14px; font: inherit; font-weight: 600; border: 0; }
 .btn.primary { background: var(--accent); color: var(--on-accent); }
@@ -135,7 +135,7 @@ html.car #speed { transform-origin: left bottom; transform: scale(1.15); }
 /* ---------- top: guidance banner ---------- */
 #banner { position: absolute; top: calc(12px + var(--safe-top)); left: 12px; right: 12px;
   display: flex; align-items: center; gap: 14px; padding: 14px 18px;
-  background: var(--banner); color: var(--banner-ink); border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent); border-radius: 18px;
+  background: var(--banner); color: var(--banner-ink); border: 1px solid var(--line); border-radius: 18px;
   box-shadow: 0 10px 30px var(--shadow); }
 #b-icon { width: 54px; height: 54px; flex: none; color: var(--accent); }
 #b-dist { font-size: 30px; font-weight: 700; letter-spacing: -.01em; line-height: 1.05; }
@@ -207,6 +207,19 @@ html[data-theme="light"] .swatches button { background: var(--sw-l); }
 
 #carlog pre { white-space: pre-wrap; word-break: break-word; font-size: 11.5px; line-height: 1.4; max-height: 40vh; overflow: auto;
   background: var(--chip); border-radius: 12px; padding: 10px; margin: 10px 0; }
+
+/* position arrow (DOM marker) */
+.puck { width: 34px; height: 34px; pointer-events: none; }
+.puck svg { width: 100%; height: 100%; display: block; }
+.puck .halo { fill: var(--accent); opacity: .16; }
+.puck .arrow { fill: var(--accent); stroke: var(--bg); stroke-width: 4; stroke-linejoin: round; }
+html.nav .puck { width: 64px; height: 64px; }
+html.car.nav .puck { width: 76px; height: 76px; }
+
+/* soft fade towards the screen edges while navigating */
+#vignette { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity .6s;
+  background: radial-gradient(ellipse 75% 70% at 50% 62%, transparent 55%, var(--bg) 100%); }
+html.nav #vignette { opacity: .75; }
 
 [hidden] { display: none !important; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
