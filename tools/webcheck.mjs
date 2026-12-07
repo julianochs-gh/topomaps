@@ -11,7 +11,9 @@ page.on("requestfailed", (r) => logs.push(`[requestfailed] ${r.url().slice(0, 12
 page.on("response", (r) => { if (r.url().includes("overpass")) logs.push(`[overpass] ${r.status()} ${r.url()}`); });
 await page.goto(base);
 await page.waitForTimeout(8000);
-console.log("styleReady:", await page.evaluate(() => window.__topo && window.__topo.state.styleReady));
+console.log("styleReady:", await page.evaluate(() => window.__topo && window.__topo.state.styleReady),
+  "loaded:", await page.evaluate(() => window.__topo && window.__topo.map.loaded()),
+  "styleLoaded:", await page.evaluate(() => window.__topo && window.__topo.map.isStyleLoaded()));
 await page.screenshot({ path: "shot-1-dark.png" });
 // switch to light + enable outdoor layers
 await page.evaluate(() => {
@@ -33,5 +35,7 @@ const counts = await page.evaluate(() => {
 });
 console.log("overlay features:", JSON.stringify(counts));
 await page.screenshot({ path: "shot-3-trails.png" });
-console.log(logs.filter((l) => !l.includes("[debug]")).slice(0, 120).join("\n"));
+const important = logs.filter((l) => /pageerror|\[error\]|\[warn|overpass/.test(l) && !/GL Driver|swiftshader/i.test(l));
+console.log("---- errors/warnings ----\n" + important.slice(0, 80).join("\n"));
+console.log("---- failed requests (non-aborted) ----\n" + logs.filter((l) => l.startsWith("[requestfailed]") && !l.includes("ERR_ABORTED")).slice(0, 30).join("\n"));
 await browser.close();
