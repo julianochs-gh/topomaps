@@ -392,6 +392,7 @@
         route: { type: "geojson", data: { type: "FeatureCollection", features: [] } },
         me: { type: "geojson", data: { type: "FeatureCollection", features: [] } },
         traffic: { type: "geojson", data: { type: "FeatureCollection", features: [] } },
+        dest: { type: "geojson", data: { type: "FeatureCollection", features: [] } },
       },
       layers: [
         { id: "bg", type: "background", paint: {} },
@@ -527,6 +528,13 @@
           },
           paint: { "text-color": "#ffffff" },
         },
+        {
+          id: "dest-pin", type: "symbol", source: "dest",
+          layout: {
+            "icon-image": "pin", "icon-size": 0.5, "icon-anchor": "bottom",
+            "icon-allow-overlap": true, "icon-ignore-placement": true,
+          },
+        },
         { id: "me-accuracy", type: "circle", source: "me",
           paint: { "circle-opacity": 0.08, "circle-radius": ["get", "accPx"],
                    "circle-pitch-alignment": "map" } },
@@ -570,6 +578,8 @@
     }
     applySnow(map, s, P);
     applySlope(map, s, prev);
+    const pin = pinImage(P);
+    if (map.hasImage("pin")) map.updateImage("pin", pin); else map.addImage("pin", pin, { pixelRatio: 2 });
     const img = puckImage(P);
     if (map.hasImage("puck")) map.updateImage("puck", img); else map.addImage("puck", img, { pixelRatio: 2 });
     return P;
@@ -582,6 +592,23 @@
     const g = c.getContext("2d");
     g.beginPath(); g.moveTo(w / 2, 3); g.lineTo(w - 4, h - 3); g.lineTo(4, h - 3); g.closePath();
     g.fillStyle = "#000"; g.fill();
+    return g.getImageData(0, 0, w, h);
+  }
+
+  // Destination pin in the accent colour
+  function pinImage(P) {
+    const w = 64, h = 84, c = document.createElement("canvas");
+    c.width = w; c.height = h;
+    const g = c.getContext("2d");
+    g.beginPath();
+    g.moveTo(w / 2, h - 3);
+    g.bezierCurveTo(w / 2 - 6, h - 24, 4, 46, 4, 30);
+    g.arc(w / 2, 30, w / 2 - 4, Math.PI, 0);
+    g.bezierCurveTo(w - 4, 46, w / 2 + 6, h - 24, w / 2, h - 3);
+    g.closePath();
+    g.fillStyle = P.route; g.fill();
+    g.lineWidth = 4; g.strokeStyle = P.puckStroke; g.stroke();
+    g.beginPath(); g.arc(w / 2, 30, 9, 0, Math.PI * 2); g.fillStyle = P.puckStroke; g.fill();
     return g.getImageData(0, 0, w, h);
   }
 
@@ -598,5 +625,5 @@
     return g.getImageData(0, 0, s, s);
   }
 
-  window.TopoStyle = { buildStyle, applySettings, puckImage, peakImage, palette, loadSettings, saveSettings, DEFAULTS, ACCENTS };
+  window.TopoStyle = { buildStyle, applySettings, puckImage, peakImage, pinImage, palette, loadSettings, saveSettings, DEFAULTS, ACCENTS };
 })();

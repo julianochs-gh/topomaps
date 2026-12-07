@@ -42,6 +42,7 @@
   map.addControl(new maplibregl.AttributionControl({ compact: true }), "top-right");
   map.on("styleimagemissing", (e) => {
     if (e.id === "puck" && !map.hasImage("puck")) map.addImage("puck", S.puckImage(S.palette(settings, themeName())), { pixelRatio: 2 });
+    if (e.id === "pin" && !map.hasImage("pin")) map.addImage("pin", S.pinImage(S.palette(settings, themeName())), { pixelRatio: 2 });
     if (e.id === "peak" && !map.hasImage("peak")) map.addImage("peak", S.peakImage(), { pixelRatio: 2, sdf: true });
   });
 
@@ -120,6 +121,13 @@
       geometry: { type: "Point", coordinates: state.me.coord },
       properties: { bearing: state.me.bearing || 0, accPx: Math.min(200, (state.me.acc || 0) / mPerPx(lat, map.getZoom())) },
     });
+  }
+
+  function setDestPin(coord) {
+    const src = map.getSource("dest");
+    if (!src) return;
+    src.setData(coord ? { type: "Feature", geometry: { type: "Point", coordinates: coord }, properties: {} }
+                      : { type: "FeatureCollection", features: [] });
   }
 
   function setRouteLine(coords) {
@@ -289,6 +297,7 @@
     hideResults();
     if (!state.me) { toast("Noch kein Standort – bitte GPS aktivieren"); return; }
     state.dest = d;
+    setDestPin(d.coord);
     if (!keepHistory) addHistory(d);
     $("q").value = d.name;
     $("clear").hidden = false;
@@ -342,6 +351,7 @@
     setNavMode(false);
     state.route = null; state.tracker = null; state.dest = null; state.loc = null;
     setRouteLine(null);
+    setDestPin(null);
     clearTraffic();
     $("speed").hidden = true;
     $("banner").hidden = true; $("sheet").hidden = true; $("searchbar").hidden = false;
@@ -544,13 +554,41 @@
     $("s-go").addEventListener("click", () => (state.navigating ? stopNav() : startNav()));
     $("btn-3d").addEventListener("click", () => window.topo.toggle3d());
     map.on("click", hideResults);
-    map.on("contextmenu", (e) => {
-      if (state.navigating) return;
-      const coord = [e.lngLat.lng, e.lngLat.lat];
+    // Long press anywhere on the map -> destination pin + route preview
+    let lastPick = 0;
+    function pickPoint(lngLat) {
+      if (state.navigating || Date.now() - lastPick < 1200) return;
+      lastPick = Date.now();
+      hideResults();
+      const coord = [lngLat.lng, lngLat.lat];
+      try { navigator.vibrate && navigator.vibrate(25); } catch (e) { /* ignore */ }
+      setDestPin(coord);
+      const fallback = { name: "Markierter Punkt", sub: `${coord[1].toFixed(5)}, ${coord[0].toFixed(5)}`, coord };
+      $("s-title").textContent = fallback.name;
+      $("s-sub").textContent = "Route wird berechnet …";
+      $("s-traffic").hidden = true;
+      $("sheet").hidden = false;
+      $("searchbar").hidden = true;
       N.reverse(coord)
-        .then((p) => selectDest(p || { name: "Markierter Punkt", sub: "", coord }))
-        .catch(() => selectDest({ name: "Markierter Punkt", sub: "", coord }));
+        .then((p) => selectDest(p ? Object.assign(p, { coord }) : fallback))
+        .catch(() => selectDest(fallback));
+    }
+    let lp = null;
+    const cancelLp = () => { if (lp) { clearTimeout(lp.t); lp = null; } };
+    map.on("touchstart", (e) => {
+      cancelLp();
+      if (!e.originalEvent || e.originalEvent.touches.length !== 1) return;
+      const pt = e.point, ll = e.lngLat;
+      lp = { pt, t: setTimeout(() => { lp = null; pickPoint(ll); }, 550) };
     });
+    map.on("touchmove", (e) => {
+      if (lp && (Math.abs(e.point.x - lp.pt.x) > 12 || Math.abs(e.point.y - lp.pt.y) > 12)) cancelLp();
+    });
+    map.on("touchend", cancelLp);
+    map.on("touchcancel", cancelLp);
+    map.on("movestart", (e) => { if (e.originalEvent) cancelLp(); });
+    map.on("contextmenu", (e) => pickPoint(e.lngLat)); // right click on desktop; touch is guarded by lastPick
+    document.getElementById("map").addEventListener("contextmenu", (e) => e.preventDefault());
     initSettingsUi();
 
     if ("geolocation" in navigator) {
