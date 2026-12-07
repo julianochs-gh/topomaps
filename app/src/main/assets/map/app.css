@@ -175,5 +175,9 @@ input[type=range] { width: 46%; accent-color: var(--accent); height: 32px; }
 html[data-theme="light"] .swatches button { background: var(--sw-l); }
 .swatches button.on { box-shadow: 0 0 0 3px var(--panel-solid), 0 0 0 5px var(--ink); }
 
+.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; padding: 12px 0 4px; font-size: 14px; color: var(--muted); }
+.legend i { display: inline-block; width: 14px; height: 14px; border-radius: 4px; margin-right: 6px; vertical-align: -2px; }
+.note { margin: 6px 0 4px; font-size: 13px; line-height: 1.45; color: var(--muted); }
+
 [hidden] { display: none !important; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

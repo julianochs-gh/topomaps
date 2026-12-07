@@ -15,6 +15,68 @@
   });
   demSource.setupMaplibre(maplibregl);
 
+  // ---------- slope ("snowboardable") raster, computed on the device ----------
+  // Classes in degrees: 10–20 blue, 20–30 red, 30–40 purple, >40 faint grey. Flat colours, no shading.
+  const SLOPE_CLASSES = [
+    [10, [61, 139, 255]],
+    [20, [229, 72, 77]],
+    [30, [155, 92, 255]],
+    [40, [140, 140, 140]],
+  ];
+  function slopeColor(deg) {
+    let c = null;
+    for (const [min, rgb] of SLOPE_CLASSES) if (deg >= min) c = rgb;
+    return c;
+  }
+  async function slopeTile(z, x, y, minEle, signal) {
+    const url = DEM_URL.replace("{z}", z).replace("{x}", x).replace("{y}", y);
+    const res = await fetch(url, { signal });
+    if (!res.ok) throw new Error("dem " + res.status);
+    const bmp = await createImageBitmap(await res.blob());
+    const W = bmp.width, H = bmp.height;
+    const cv = new OffscreenCanvas(W, H);
+    const g = cv.getContext("2d", { willReadFrequently: true });
+    g.drawImage(bmp, 0, 0);
+    const src = g.getImageData(0, 0, W, H).data;
+    const ele = new Float32Array(W * H);
+    for (let i = 0, j = 0; i < ele.length; i++, j += 4) ele[i] = src[j] * 256 + src[j + 1] + src[j + 2] / 256 - 32768;
+    // metres per pixel at this tile's latitude
+    const n = Math.PI - (2 * Math.PI * (y + 0.5)) / Math.pow(2, z);
+    const lat = Math.atan(Math.sinh(n));
+    const mpp = (40075016.686 * Math.cos(lat)) / (W * Math.pow(2, z));
+    const out = g.createImageData(W, H);
+    const o = out.data;
+    const at = (xx, yy) => ele[Math.min(H - 1, Math.max(0, yy)) * W + Math.min(W - 1, Math.max(0, xx))];
+    for (let yy = 0; yy < H; yy++) {
+      for (let xx = 0; xx < W; xx++) {
+        const e = ele[yy * W + xx];
+        if (e < minEle) continue;
+        // Horn's method
+        const a = at(xx - 1, yy - 1), b = at(xx, yy - 1), c = at(xx + 1, yy - 1);
+        const d = at(xx - 1, yy), f = at(xx + 1, yy);
+        const gg = at(xx - 1, yy + 1), h = at(xx, yy + 1), k = at(xx + 1, yy + 1);
+        const dzdx = ((c + 2 * f + k) - (a + 2 * d + gg)) / (8 * mpp);
+        const dzdy = ((gg + 2 * h + k) - (a + 2 * b + c)) / (8 * mpp);
+        const deg = (Math.atan(Math.sqrt(dzdx * dzdx + dzdy * dzdy)) * 180) / Math.PI;
+        const col = slopeColor(deg);
+        if (!col) continue;
+        const q = (yy * W + xx) * 4;
+        o[q] = col[0]; o[q + 1] = col[1]; o[q + 2] = col[2];
+        o[q + 3] = deg >= 40 ? 70 : 150;
+      }
+    }
+    g.putImageData(out, 0, 0);
+    const blob = await cv.convertToBlob({ type: "image/png" });
+    return await blob.arrayBuffer();
+  }
+  maplibregl.addProtocol("slope", async (params, abort) => {
+    const m = /^slope:\/\/(\d+)\/(\d+)\/(\d+)\?min=(-?\d+)/.exec(params.url);
+    if (!m) throw new Error("bad slope url");
+    const data = await slopeTile(+m[1], +m[2], +m[3], +m[4], abort && abort.signal);
+    return { data };
+  });
+  const slopeUrl = (s) => `slope://{z}/{x}/{y}?min=${s.slopeSnowOnly ? Math.round(s.snowline) : -1000}`;
+
   // ---------- themes & accents ----------
   const THEMES = {
     dark: {
@@ -75,6 +137,8 @@
     exaggeration: 1.5,    // terrain exaggeration
     navPitch: 62,         // camera tilt while navigating in 3D (degrees)
     browsePitch: 55,      // camera tilt in 3D while exploring
+    slope: false,         // snowboard slope classes
+    slopeSnowOnly: true,  // only above the snow line
     snow: true,           // snow tint above the snow line
     snowline: 1500,       // m
     placeLabels: true,    // city / town names
@@ -188,6 +252,21 @@
       map.setLayoutProperty("snow", "visibility", s.snow ? "visible" : "none");
     } catch (e) {
       console.warn("snow layer unavailable", e);
+    }
+  }
+
+  function applySlope(map, s, prev) {
+    try {
+      if (!map.getSource("slope")) {
+        map.addSource("slope", { type: "raster", tiles: [slopeUrl(s)], tileSize: 256, minzoom: 9, maxzoom: 13 });
+        map.addLayer({ id: "slope", type: "raster", source: "slope", minzoom: 9,
+          paint: { "raster-opacity": 0.6, "raster-fade-duration": 150, "raster-resampling": "nearest" } }, "contour-minor");
+      } else if (prev && (prev.slopeSnowOnly !== s.slopeSnowOnly || (s.slopeSnowOnly && prev.snowline !== s.snowline))) {
+        map.getSource("slope").setTiles([slopeUrl(s)]);
+      }
+      map.setLayoutProperty("slope", "visibility", s.slope ? "visible" : "none");
+    } catch (e) {
+      console.warn("slope layer unavailable", e);
     }
   }
 
@@ -378,6 +457,7 @@
       if (src && src.setTiles) src.setTiles([contourUrl(s.contourSpacing)]);
     }
     applySnow(map, s, P);
+    applySlope(map, s, prev);
     const img = puckImage(P);
     if (map.hasImage("puck")) map.updateImage("puck", img); else map.addImage("puck", img, { pixelRatio: 2 });
     return P;
