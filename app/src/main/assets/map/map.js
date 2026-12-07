@@ -182,8 +182,11 @@
     if (overlays.cycleroutes) overlays.cycleroutes.setEnabled(!!settings.roadbike);
   }
   map.on("load", () => {
-    for (const k of ["hiking", "mtb", "whitewater", "cycleroutes"]) overlays[k] = new TopoTrails.Overlay(map, k);
-    applyOverlays();
+    state.styleReady = true;
+    try {
+      for (const k of ["hiking", "mtb", "whitewater", "cycleroutes"]) overlays[k] = new TopoTrails.Overlay(map, k);
+      applyOverlays();
+    } catch (e) { console.error("overlays", e); }
     S.applySettings(map, settings, null, themeName());
     drawMe();
     if (state.route) setRouteLine(state.route.coords);

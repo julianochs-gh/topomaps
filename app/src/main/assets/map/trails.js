@@ -29,7 +29,7 @@
 
   const LAYERS = {
     hiking: {
-      zoom: 12, minView: 12,
+      zoom: 11, minView: 12,
       query: (b) => `[out:json][timeout:25];way["highway"~"^(path|footway|track|steps|bridleway)$"]["sac_scale"](${b});out tags geom;`,
       feature(el) {
         const sac = SAC[el.tags.sac_scale];
@@ -38,7 +38,7 @@
       },
     },
     mtb: {
-      zoom: 12, minView: 12,
+      zoom: 11, minView: 12,
       query: (b) => `[out:json][timeout:25];way["highway"]["mtb:scale"](${b});out tags geom;`,
       feature(el) {
         const m = /^(\d)/.exec(String(el.tags["mtb:scale"] || ""));
@@ -77,17 +77,32 @@
     return (180 / Math.PI) * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n)));
   };
 
-  async function overpass(q) {
+  // Overpass allows only a couple of parallel requests per client: run them one at a time,
+  // retry on 429/504 with backoff and switch mirrors.
+  let chain = Promise.resolve();
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  async function request(q) {
     let lastErr;
-    for (const url of ENDPOINTS) {
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const url = ENDPOINTS[attempt % ENDPOINTS.length];
       try {
         const r = await fetch(url, { method: "POST", body: "data=" + encodeURIComponent(q),
           headers: { "Content-Type": "application/x-www-form-urlencoded" } });
         if (r.ok) return await r.json();
         lastErr = new Error("Overpass " + r.status);
-      } catch (e) { lastErr = e; }
+        if (r.status === 429 || r.status >= 500) { await sleep(2000 * (attempt + 1)); continue; }
+        throw lastErr;
+      } catch (e) {
+        lastErr = e;
+        await sleep(1500 * (attempt + 1));
+      }
     }
     throw lastErr;
+  }
+  function overpass(q) {
+    const run = chain.then(() => request(q));
+    chain = run.catch(() => {}).then(() => sleep(300));
+    return run;
   }
 
   class Overlay {
@@ -116,6 +131,8 @@
       const tiles = [];
       for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) tiles.push([x, y]);
       // nearest tiles first, at most 6 requests per move
+      const c = m.getCenter(), cx = lon2x(c.lng, z), cy = lat2y(c.lat, z);
+      tiles.sort((a, b) => Math.hypot(a[0] - cx, a[1] - cy) - Math.hypot(b[0] - cx, b[1] - cy));
       const todo = tiles.filter(([x, y]) => !this.cache.has(`${x}/${y}`) && !this.pending.has(`${x}/${y}`)).slice(0, 6);
       this.render();
       for (const [x, y] of todo) {

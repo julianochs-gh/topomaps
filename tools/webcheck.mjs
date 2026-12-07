@@ -25,7 +25,10 @@ await page.click("#set-close");
 await page.waitForTimeout(1500);
 await page.screenshot({ path: "shot-2-light.png" });
 await page.reload();
-await page.waitForTimeout(20000);
+await page.waitForTimeout(6000);
+console.log("after reload styleReady:", await page.evaluate(() => window.__topo.state.styleReady), "zoom:", await page.evaluate(() => window.__topo.map.getZoom()));
+await page.evaluate(() => { window.__topo.state.follow = false; window.__topo.map.jumpTo({ center: [9.17, 46.92], zoom: 13 }); });
+await page.waitForTimeout(40000);
 const counts = await page.evaluate(() => {
   const m = window.__topo.map, out = {};
   for (const k of ["hiking", "mtb", "whitewater", "cycleroutes"]) {
