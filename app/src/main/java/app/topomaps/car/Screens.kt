@@ -76,6 +76,7 @@ class MapScreen(car: CarContext, nav: NavController) : NavScreen(car, nav) {
             .setPanModeListener { }
 
         val strip = ActionStrip.Builder()
+            .addAction(Action.Builder().setTitle("3D").setOnClickListener { nav.renderer.toggle3d() }.build())
         if (nav.navigating) {
             strip.addAction(
                 Action.Builder().setTitle("Beenden")

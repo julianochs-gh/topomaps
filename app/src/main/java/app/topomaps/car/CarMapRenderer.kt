@@ -150,6 +150,7 @@ class CarMapRenderer(
     fun setNavigating(on: Boolean) { setFollowLocal(true); js("topo.setNavigating($on)") }
     fun recenter() { setFollowLocal(true); js("topo.recenter()") }
     fun zoom(delta: Float) = js("topo.zoomBy(${f(delta)},-1,-1)")
+    fun toggle3d() = js("topo.toggle3d()")
 
     // ---------------- internals ----------------
 

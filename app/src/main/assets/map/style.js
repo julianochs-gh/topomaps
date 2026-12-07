@@ -1,4 +1,4 @@
-// TopoMaps dark style: contour lines + roads only.
+// TopoMaps dark style: contour lines + roads only, optional 3D terrain (no hillshade).
 // Roads: OpenFreeMap (OpenMapTiles schema). Elevation: AWS Terrain Tiles (Terrarium), contours generated client-side.
 (function () {
   "use strict";
@@ -10,15 +10,15 @@
     encoding: "terrarium",
     maxzoom: 13,
     worker: true,
-    cacheSize: 120,
+    cacheSize: 160,
     timeoutMs: 10000,
   });
   demSource.setupMaplibre(maplibregl);
 
   const C = {
     bg: "#0b0f12",
-    contourMinor: "rgba(110, 168, 158, 0.22)",
-    contourMajor: "rgba(130, 200, 186, 0.55)",
+    contour: [110, 168, 158],
+    contourMajor: [130, 200, 186],
     contourLabel: "#7fa8a0",
     motorway: "#f2a25c",
     trunk: "#f0c88a",
@@ -35,10 +35,32 @@
     routeCasing: "#0d4b44",
   };
 
+  // ---------- user settings ----------
+  const DEFAULTS = {
+    contourWidth: 1,      // multiplier
+    contourOpacity: 1,    // multiplier
+    contourSpacing: 1,    // 0.5 fine, 1 normal, 2 coarse
+    contourLabels: true,
+    roadWidth: 1,         // multiplier
+    nav3d: true,          // 3D while navigating
+    exaggeration: 1.5,    // terrain exaggeration
+  };
+  const KEY = "topo.settings.v1";
+  function loadSettings() {
+    try { return Object.assign({}, DEFAULTS, JSON.parse(localStorage.getItem(KEY) || "{}")); }
+    catch (e) { return Object.assign({}, DEFAULTS); }
+  }
+  function saveSettings(s) {
+    try { localStorage.setItem(KEY, JSON.stringify(s)); } catch (e) { /* ignore */ }
+  }
+
+  // ---------- helpers ----------
   const isClass = (...cls) => ["match", ["get", "class"], cls, true, false];
   const notTunnel = ["!=", ["get", "brunnel"], "tunnel"];
   const isTunnel = ["==", ["get", "brunnel"], "tunnel"];
-  const w = (stops) => ["interpolate", ["exponential", 1.6], ["zoom"], ...stops];
+  const w = (stops, k = 1) => ["interpolate", ["exponential", 1.6], ["zoom"],
+    ...stops.map((v, i) => (i % 2 ? +(v * k).toFixed(3) : v))];
+  const rgba = (rgb, a) => `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${Math.max(0, Math.min(1, a)).toFixed(3)})`;
 
   // [classes, color, width stops, minzoom]
   const ROADS = [
@@ -52,59 +74,80 @@
     [["trunk"], C.trunk, [5, 0.6, 14, 4.2, 18, 24], 5],
     [["motorway"], C.motorway, [4, 0.6, 14, 4.8, 18, 28], 4],
   ];
+  const casingStops = (stops) => stops.map((v, i) => (i % 2 ? v + 2.5 : v));
+
+  const BASE_THRESHOLDS = {
+    7: [500, 1000], 8: [200, 1000], 9: [100, 500], 10: [100, 500], 11: [50, 250],
+    12: [20, 100], 13: [20, 100], 14: [10, 50], 15: [10, 50],
+  };
+  function contourUrl(spacing) {
+    const t = {};
+    for (const z in BASE_THRESHOLDS) t[z] = BASE_THRESHOLDS[z].map((v) => v * spacing);
+    return demSource.contourProtocolUrl({
+      multiplier: 1, thresholds: t, elevationKey: "ele", levelKey: "level",
+      contourLayer: "contours", extent: 4096, buffer: 1,
+    });
+  }
+
+  // Paint values that depend on settings
+  function dynamicPaint(s) {
+    const p = {
+      "contour-minor": {
+        "line-color": rgba(C.contour, 0.22 * s.contourOpacity),
+        "line-width": ["interpolate", ["linear"], ["zoom"], 9, 0.4 * s.contourWidth, 15, 0.9 * s.contourWidth],
+      },
+      "contour-major": {
+        "line-color": rgba(C.contourMajor, 0.55 * s.contourOpacity),
+        "line-width": ["interpolate", ["linear"], ["zoom"], 7, 0.5 * s.contourWidth, 15, 1.4 * s.contourWidth],
+      },
+      "road-tunnel": { "line-width": w([11, 0.6, 18, 10], s.roadWidth) },
+    };
+    for (const [cls, , stops] of ROADS) p["road-" + cls[0]] = { "line-width": w(stops, s.roadWidth) };
+    for (const [cls, , stops] of ROADS.slice(4)) p["case-" + cls[0]] = { "line-width": w(casingStops(stops), s.roadWidth) };
+    return p;
+  }
 
   function roadLayers() {
-    const layers = [];
-    // tunnels, faint
-    layers.push({
-      id: "road-tunnel",
-      type: "line",
-      source: "omt",
-      "source-layer": "transportation",
-      minzoom: 11,
+    const layers = [{
+      id: "road-tunnel", type: "line", source: "omt", "source-layer": "transportation", minzoom: 11,
       filter: ["all", isTunnel, isClass("motorway", "trunk", "primary", "secondary", "tertiary", "minor")],
-      paint: { "line-color": C.minor, "line-opacity": 0.35, "line-width": w([11, 0.6, 18, 10]), "line-dasharray": [2, 2] },
-    });
-    // casings for major roads (gives the "engraved" look)
-    for (const [cls, , stops, minz] of ROADS.slice(4)) {
+      paint: { "line-color": C.minor, "line-opacity": 0.35, "line-dasharray": [2, 2] },
+    }];
+    for (const [cls, , , minz] of ROADS.slice(4)) {
       layers.push({
-        id: "case-" + cls[0],
-        type: "line",
-        source: "omt",
-        "source-layer": "transportation",
-        minzoom: Math.max(minz, 10),
-        filter: ["all", notTunnel, isClass(...cls)],
+        id: "case-" + cls[0], type: "line", source: "omt", "source-layer": "transportation",
+        minzoom: Math.max(minz, 10), filter: ["all", notTunnel, isClass(...cls)],
         layout: { "line-cap": "round", "line-join": "round" },
-        paint: {
-          "line-color": C.casing,
-          "line-width": w(stops.map((v, i) => (i % 2 ? v + 2.5 : v))),
-        },
+        paint: { "line-color": C.casing },
       });
     }
-    for (const [cls, color, stops, minz] of ROADS) {
+    for (const [cls, color, , minz] of ROADS) {
       const dashed = cls[0] === "track" || cls[0] === "path";
       layers.push({
-        id: "road-" + cls[0],
-        type: "line",
-        source: "omt",
-        "source-layer": "transportation",
-        minzoom: minz,
-        filter: ["all", notTunnel, isClass(...cls)],
+        id: "road-" + cls[0], type: "line", source: "omt", "source-layer": "transportation",
+        minzoom: minz, filter: ["all", notTunnel, isClass(...cls)],
         layout: { "line-cap": dashed ? "butt" : "round", "line-join": "round" },
-        paint: Object.assign(
-          { "line-color": color, "line-width": w(stops) },
-          dashed ? { "line-dasharray": [2, 1.5] } : {}
-        ),
+        paint: Object.assign({ "line-color": color }, dashed ? { "line-dasharray": [2, 1.5] } : {}),
       });
     }
     return layers;
   }
 
-  function buildStyle() {
-    return {
+  function buildStyle(s) {
+    const style = {
       version: 8,
       name: "TopoMaps Dark",
       glyphs: "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",
+      // Subtle horizon haze for depth in 3D. No hillshade anywhere.
+      sky: {
+        "sky-color": "#0b0f12",
+        "horizon-color": "#132322",
+        "fog-color": "#0b0f12",
+        "sky-horizon-blend": 0.6,
+        "horizon-fog-blend": 0.7,
+        "fog-ground-blend": 0.75,
+        "atmosphere-blend": 0,
+      },
       sources: {
         omt: {
           type: "vector",
@@ -114,146 +157,101 @@
         },
         contours: {
           type: "vector",
-          tiles: [
-            demSource.contourProtocolUrl({
-              multiplier: 1,
-              thresholds: {
-                7: [500, 1000],
-                8: [200, 1000],
-                9: [100, 500],
-                10: [100, 500],
-                11: [50, 250],
-                12: [20, 100],
-                13: [20, 100],
-                14: [10, 50],
-                15: [10, 50],
-              },
-              elevationKey: "ele",
-              levelKey: "level",
-              contourLayer: "contours",
-              extent: 4096,
-              buffer: 1,
-            }),
-          ],
+          tiles: [contourUrl(s.contourSpacing)],
           minzoom: 7,
           maxzoom: 15,
-          attribution: 'Höhendaten: <a href="https://registry.opendata.aws/terrain-tiles/" target="_blank">Mapzen/AWS Terrain Tiles</a>',
+          attribution: 'Höhendaten: <a href="https://registry.opendata.aws/terrain-tiles/" target="_blank">AWS Terrain Tiles</a>',
+        },
+        dem: {
+          type: "raster-dem",
+          encoding: "terrarium",
+          tiles: [demSource.sharedDemProtocolUrl],
+          tileSize: 256,
+          maxzoom: 13,
         },
         route: { type: "geojson", data: { type: "FeatureCollection", features: [] } },
         me: { type: "geojson", data: { type: "FeatureCollection", features: [] } },
       },
       layers: [
         { id: "bg", type: "background", paint: { "background-color": C.bg } },
-        {
-          id: "contour-minor",
-          type: "line",
-          source: "contours",
-          "source-layer": "contours",
-          filter: ["==", ["get", "level"], 0],
-          paint: {
-            "line-color": C.contourMinor,
-            "line-width": ["interpolate", ["linear"], ["zoom"], 9, 0.4, 15, 0.9],
-          },
-        },
-        {
-          id: "contour-major",
-          type: "line",
-          source: "contours",
-          "source-layer": "contours",
-          filter: [">", ["get", "level"], 0],
-          paint: {
-            "line-color": C.contourMajor,
-            "line-width": ["interpolate", ["linear"], ["zoom"], 7, 0.5, 15, 1.4],
-          },
-        },
+        { id: "contour-minor", type: "line", source: "contours", "source-layer": "contours",
+          filter: ["==", ["get", "level"], 0], paint: {} },
+        { id: "contour-major", type: "line", source: "contours", "source-layer": "contours",
+          filter: [">", ["get", "level"], 0], paint: {} },
         ...roadLayers(),
         {
-          id: "route-casing",
-          type: "line",
-          source: "route",
+          id: "route-casing", type: "line", source: "route",
           layout: { "line-cap": "round", "line-join": "round" },
           paint: { "line-color": C.routeCasing, "line-width": w([6, 5, 14, 12, 18, 30]), "line-blur": 2 },
         },
         {
-          id: "route-line",
-          type: "line",
-          source: "route",
+          id: "route-line", type: "line", source: "route",
           layout: { "line-cap": "round", "line-join": "round" },
           paint: { "line-color": C.route, "line-width": w([6, 2.5, 14, 6, 18, 18]) },
         },
         {
-          id: "contour-label",
-          type: "symbol",
-          source: "contours",
-          "source-layer": "contours",
-          minzoom: 11,
+          id: "contour-label", type: "symbol", source: "contours", "source-layer": "contours", minzoom: 11,
           filter: [">", ["get", "level"], 0],
           layout: {
+            visibility: s.contourLabels ? "visible" : "none",
             "symbol-placement": "line",
             "text-field": ["concat", ["to-string", ["get", "ele"]], " m"],
             "text-font": ["Noto Sans Regular"],
-            "text-size": 11,
-            "symbol-spacing": 400,
-            "text-padding": 10,
+            "text-size": 11, "symbol-spacing": 400, "text-padding": 10,
           },
           paint: { "text-color": C.contourLabel, "text-halo-color": C.bg, "text-halo-width": 1.6 },
         },
         {
-          id: "road-label",
-          type: "symbol",
-          source: "omt",
-          "source-layer": "transportation_name",
-          minzoom: 12,
+          id: "road-label", type: "symbol", source: "omt", "source-layer": "transportation_name", minzoom: 12,
           filter: ["match", ["get", "class"], ["motorway", "trunk", "primary", "secondary", "tertiary", "minor"], true, false],
           layout: {
             "symbol-placement": "line",
             "text-field": ["coalesce", ["get", "name:de"], ["get", "name"], ["get", "ref"]],
             "text-font": ["Noto Sans Regular"],
             "text-size": ["interpolate", ["linear"], ["zoom"], 12, 11, 17, 15],
-            "text-letter-spacing": 0.02,
-            "symbol-spacing": 350,
+            "text-letter-spacing": 0.02, "symbol-spacing": 350,
           },
           paint: { "text-color": C.label, "text-halo-color": C.labelHalo, "text-halo-width": 2 },
         },
         {
-          id: "road-ref",
-          type: "symbol",
-          source: "omt",
-          "source-layer": "transportation_name",
-          minzoom: 7,
+          id: "road-ref", type: "symbol", source: "omt", "source-layer": "transportation_name", minzoom: 7,
           filter: ["all", ["has", "ref"], ["match", ["get", "class"], ["motorway", "trunk", "primary"], true, false]],
           layout: {
-            "symbol-placement": "line",
-            "text-field": ["get", "ref"],
-            "text-font": ["Noto Sans Bold"],
-            "text-size": 11,
-            "symbol-spacing": 600,
-            "text-rotation-alignment": "viewport",
+            "symbol-placement": "line", "text-field": ["get", "ref"], "text-font": ["Noto Sans Bold"],
+            "text-size": 11, "symbol-spacing": 600, "text-rotation-alignment": "viewport",
           },
           paint: { "text-color": "#1a1208", "text-halo-color": C.motorway, "text-halo-width": 3 },
         },
+        { id: "me-accuracy", type: "circle", source: "me",
+          paint: { "circle-color": C.route, "circle-opacity": 0.08, "circle-radius": ["get", "accPx"],
+                   "circle-pitch-alignment": "map" } },
         {
-          id: "me-accuracy",
-          type: "circle",
-          source: "me",
-          paint: { "circle-color": C.route, "circle-opacity": 0.08, "circle-radius": ["get", "accPx"] },
-        },
-        {
-          id: "me",
-          type: "symbol",
-          source: "me",
+          id: "me", type: "symbol", source: "me",
           layout: {
-            "icon-image": "puck",
-            "icon-size": 0.5,
-            "icon-rotate": ["get", "bearing"],
-            "icon-rotation-alignment": "map",
-            "icon-pitch-alignment": "map",
-            "icon-allow-overlap": true,
-            "icon-ignore-placement": true,
+            "icon-image": "puck", "icon-size": 0.5, "icon-rotate": ["get", "bearing"],
+            "icon-rotation-alignment": "map", "icon-pitch-alignment": "map",
+            "icon-allow-overlap": true, "icon-ignore-placement": true,
           },
         },
       ],
     };
+    const dyn = dynamicPaint(s);
+    for (const l of style.layers) if (dyn[l.id]) Object.assign(l.paint, dyn[l.id]);
+    return style;
+  }
+
+  // Apply changed settings to a live map without reloading the style.
+  function applySettings(map, s, prev) {
+    const dyn = dynamicPaint(s);
+    for (const id in dyn) {
+      if (!map.getLayer(id)) continue;
+      for (const k in dyn[id]) map.setPaintProperty(id, k, dyn[id][k]);
+    }
+    if (map.getLayer("contour-label")) map.setLayoutProperty("contour-label", "visibility", s.contourLabels ? "visible" : "none");
+    if (!prev || prev.contourSpacing !== s.contourSpacing) {
+      const src = map.getSource("contours");
+      if (src && src.setTiles) src.setTiles([contourUrl(s.contourSpacing)]);
+    }
   }
 
   // Location puck drawn on a canvas (no external images needed)
@@ -269,5 +267,5 @@
     return g.getImageData(0, 0, s, s);
   }
 
-  window.TopoStyle = { buildStyle, puckImage, colors: C };
+  window.TopoStyle = { buildStyle, applySettings, puckImage, loadSettings, saveSettings, DEFAULTS, colors: C };
 })();

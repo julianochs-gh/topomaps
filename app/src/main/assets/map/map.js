@@ -3,31 +3,37 @@
 
   const params = new URLSearchParams(location.search);
   const CAR = params.get("mode") === "car";
-  if (CAR) document.documentElement.classList.add("car");
+  const root = document.documentElement;
+  if (CAR) root.classList.add("car");
 
   const N = window.TopoNav;
+  const S = window.TopoStyle;
   const $ = (id) => document.getElementById(id);
   const bridge = window.TopoBridge || null; // Android JavascriptInterface (optional)
+
+  let settings = S.loadSettings();
 
   // ---------------- Map ----------------
   const map = new maplibregl.Map({
     container: "map",
-    style: TopoStyle.buildStyle(),
+    style: S.buildStyle(settings),
     center: [10.45, 51.16],
     zoom: 6,
-    maxPitch: 60,
-    attributionControl: { compact: true },
-    pitchWithRotate: !CAR,
+    maxPitch: 70,
+    attributionControl: false,
     fadeDuration: 150,
   });
+  map.addControl(new maplibregl.AttributionControl({ compact: true }), "top-right");
   map.on("styleimagemissing", (e) => {
-    if (e.id === "puck" && !map.hasImage("puck")) map.addImage("puck", TopoStyle.puckImage(), { pixelRatio: 2 });
+    if (e.id === "puck" && !map.hasImage("puck")) map.addImage("puck", S.puckImage(), { pixelRatio: 2 });
   });
 
   const state = {
     me: null,          // {coord:[lon,lat], bearing, speed, acc}
     follow: true,
     navigating: false,
+    view3d: false,     // 3D while browsing (toggle button)
+    styleReady: false,
     route: null,
     tracker: null,
     dest: null,
@@ -38,10 +44,29 @@
 
   const mPerPx = (lat, z) => (40075016.686 * Math.cos((lat * Math.PI) / 180)) / (512 * Math.pow(2, z));
 
+  // ---------------- 3D ----------------
+  const want3d = () => (state.navigating ? settings.nav3d : state.view3d);
+
+  function applyTerrain() {
+    const on = want3d();
+    const b = $("btn-3d");
+    if (b) b.setAttribute("aria-pressed", on ? "true" : "false");
+    if (!state.styleReady) return;
+    try {
+      map.setTerrain(on ? { source: "dem", exaggeration: settings.exaggeration } : null);
+    } catch (e) { console.warn("terrain", e); }
+  }
+
+  function targetPitch() {
+    if (state.navigating) return settings.nav3d ? 62 : 45;
+    return state.view3d ? 58 : 0;
+  }
+
+  // ---------------- drawing ----------------
   function drawMe() {
     const src = map.getSource("me");
     if (!src || !state.me) return;
-    const [lon, lat] = state.me.coord;
+    const lat = state.me.coord[1];
     src.setData({
       type: "Feature",
       geometry: { type: "Point", coordinates: state.me.coord },
@@ -63,10 +88,10 @@
     if (nav) pad.top += Math.round((map.getContainer().clientHeight - pad.top - pad.bottom) * 0.35);
     const opts = {
       center: state.me.coord,
-      bearing: nav ? state.me.bearing || map.getBearing() : 0,
-      pitch: nav ? 50 : 0,
+      bearing: nav ? state.me.bearing || map.getBearing() : (state.view3d ? map.getBearing() : 0),
+      pitch: targetPitch(),
       padding: pad,
-      duration: immediate ? 0 : 900,
+      duration: immediate ? 600 : 900,
       easing: (t) => t,
       essential: true,
     };
@@ -82,7 +107,12 @@
   }
 
   map.on("dragstart", () => setFollow(false));
-  map.on("load", () => { drawMe(); if (state.route) setRouteLine(state.route.coords); });
+  map.on("load", () => {
+    state.styleReady = true;
+    drawMe();
+    if (state.route) setRouteLine(state.route.coords);
+    applyTerrain();
+  });
   map.on("zoomend", drawMe);
 
   function onLocation(coord, bearing, speed, acc) {
@@ -93,10 +123,16 @@
     drawMe();
     if (state.firstFix) { state.firstFix = false; camera(true); }
     else camera(false);
-    if (state.navigating) progress();
+    if (state.navigating && state.tracker) progress();
   }
 
   // ---------------- Navigation (phone UI) ----------------
+  function setNavMode(on) {
+    state.navigating = on;
+    root.classList.toggle("nav", on);
+    applyTerrain();
+  }
+
   function progress() {
     const p = state.tracker.update(state.me.coord);
     if (!p) return;
@@ -130,12 +166,13 @@
       const r = await N.route(state.me.coord, d.coord);
       state.route = r;
       setRouteLine(r.coords);
-      fitRoute();
       $("s-title").textContent = d.name;
       $("s-sub").textContent = `${N.fmtDist(r.distance)} · ${N.fmtDur(r.duration)}`;
       $("s-go").textContent = "Start"; $("s-go").className = "btn primary";
       $("s-cancel").hidden = false;
       $("sheet").hidden = false;
+      $("searchbar").hidden = true;
+      fitRoute();
     } catch (e) { toast(e.message); }
   }
 
@@ -145,21 +182,26 @@
     state.route.coords.forEach((c) => b.extend(c));
     setFollow(false);
     const p = state.padding;
-    map.fitBounds(b, { padding: { top: p.top + 90, bottom: p.bottom + 120, left: p.left + 40, right: p.right + 40 }, bearing: 0, pitch: 0, duration: 800 });
+    const bottomUi = CAR ? 0 : $("bottom").offsetHeight;
+    map.fitBounds(b, {
+      padding: { top: p.top + 60, bottom: p.bottom + bottomUi + 20, left: p.left + 40, right: p.right + 40 },
+      bearing: 0, pitch: state.view3d ? 40 : 0, duration: 800,
+    });
   }
 
   function startNav() {
-    state.navigating = true;
+    setNavMode(true);
     state.tracker = new N.Tracker(state.route);
     $("searchbar").hidden = true; $("banner").hidden = false;
     $("s-go").textContent = "Beenden"; $("s-go").className = "btn danger";
     $("s-cancel").hidden = true;
     setFollow(true);
-    progress();
+    if (state.me) progress();
   }
 
   function stopNav() {
-    state.navigating = false; state.route = null; state.tracker = null; state.dest = null;
+    setNavMode(false);
+    state.route = null; state.tracker = null; state.dest = null;
     setRouteLine(null);
     $("banner").hidden = true; $("sheet").hidden = true; $("searchbar").hidden = false;
     $("q").value = ""; $("clear").hidden = true;
@@ -198,21 +240,90 @@
     clearTimeout(toastT); toastT = setTimeout(() => (t.hidden = true), 3000);
   }
 
+  // ---------------- Settings ----------------
+  function applySettings(prev) {
+    if (state.styleReady) S.applySettings(map, settings, prev);
+    applyTerrain();
+    if (state.follow) camera(false);
+  }
+
+  function setSetting(key, value) {
+    const prev = Object.assign({}, settings);
+    settings[key] = value;
+    S.saveSettings(settings);
+    applySettings(prev);
+    if (!CAR) syncSettingsUi();
+  }
+
+  const fmt = (v) => (Math.round(v * 10) / 10).toFixed(1).replace(".", ",") + "×";
+  const RANGES = ["contourWidth", "contourOpacity", "roadWidth", "exaggeration"];
+
+  function syncSettingsUi() {
+    for (const k of RANGES) {
+      const el = $("st-" + k);
+      el.value = settings[k];
+      el.nextElementSibling.textContent = fmt(settings[k]);
+    }
+    $("st-contourLabels").checked = !!settings.contourLabels;
+    $("st-nav3d").checked = !!settings.nav3d;
+    for (const b of $("st-contourSpacing").querySelectorAll("button")) {
+      b.classList.toggle("on", +b.dataset.v === +settings.contourSpacing);
+    }
+  }
+
+  function initSettingsUi() {
+    for (const k of RANGES) {
+      $("st-" + k).addEventListener("input", (e) => setSetting(k, +e.target.value));
+    }
+    $("st-contourLabels").addEventListener("change", (e) => setSetting("contourLabels", e.target.checked));
+    $("st-nav3d").addEventListener("change", (e) => setSetting("nav3d", e.target.checked));
+    $("st-contourSpacing").addEventListener("click", (e) => {
+      const btn = e.target.closest("button");
+      if (btn) setSetting("contourSpacing", +btn.dataset.v);
+    });
+    $("set-reset").addEventListener("click", () => {
+      const prev = settings;
+      settings = Object.assign({}, S.DEFAULTS);
+      S.saveSettings(settings);
+      applySettings(prev);
+      syncSettingsUi();
+    });
+    $("btn-settings").addEventListener("click", () => {
+      hideResults();
+      syncSettingsUi();
+      $("settings").hidden = false;
+      $("bottom").hidden = true;
+    });
+    $("set-close").addEventListener("click", () => {
+      $("settings").hidden = true;
+      $("bottom").hidden = false;
+    });
+    syncSettingsUi();
+  }
+
+  // Settings changed in another WebView (phone ↔ car)
+  window.addEventListener("storage", () => {
+    const prev = settings;
+    settings = S.loadSettings();
+    applySettings(prev);
+    if (!CAR) syncSettingsUi();
+  });
+
+  // ---------------- Phone wiring ----------------
   if (!CAR) {
     $("searchbar").addEventListener("submit", (e) => { e.preventDefault(); const q = $("q").value.trim(); if (q) search(q); });
     $("q").addEventListener("input", () => { $("clear").hidden = !$("q").value; });
-    $("clear").addEventListener("click", () => {
-      $("q").value = ""; $("clear").hidden = true; hideResults();
-      if (!state.navigating) { state.route = null; state.dest = null; setRouteLine(null); $("sheet").hidden = true; }
-    });
+    $("clear").addEventListener("click", () => { $("q").value = ""; $("clear").hidden = true; hideResults(); });
     $("recenter").addEventListener("click", () => setFollow(true));
     $("s-cancel").addEventListener("click", () => stopNav());
     $("s-go").addEventListener("click", () => (state.navigating ? stopNav() : startNav()));
+    $("btn-3d").addEventListener("click", () => window.topo.toggle3d());
     map.on("click", hideResults);
     map.on("contextmenu", (e) => {
       if (state.navigating) return;
       selectDest({ name: "Markierter Punkt", sub: "", coord: [e.lngLat.lng, e.lngLat.lat] });
     });
+    initSettingsUi();
 
     if ("geolocation" in navigator) {
       navigator.geolocation.watchPosition(
@@ -228,15 +339,20 @@
     setLocation(lon, lat, bearing, speed, acc) { onLocation([lon, lat], bearing, speed, acc); },
     setRoute(coords) { state.route = { coords }; setRouteLine(coords); },
     clearRoute() { state.route = null; setRouteLine(null); },
-    setNavigating(on) { state.navigating = !!on; setFollow(true); },
+    setNavigating(on) { setNavMode(!!on); setFollow(true); },
     fitRoute() { fitRoute(); },
     recenter() { setFollow(true); },
+    toggle3d() {
+      if (state.navigating) { setSetting("nav3d", !settings.nav3d); return; }
+      state.view3d = !state.view3d;
+      applyTerrain();
+      map.easeTo({ pitch: targetPitch(), bearing: state.view3d ? map.getBearing() : 0, duration: 700 });
+    },
     panBy(dx, dy) { setFollow(false); map.panBy([dx, dy], { duration: 0 }); },
     fling(vx, vy) { setFollow(false); map.panBy([vx * 0.25, vy * 0.25], { duration: 600, easing: (t) => 1 - Math.pow(1 - t, 3) }); },
     zoomBy(delta, x, y) {
-      const around = x != null && x >= 0 ? map.unproject([x, y]) : undefined;
-      if (!state.follow) map.easeTo({ zoom: map.getZoom() + delta, around, duration: 250 });
-      else map.easeTo({ zoom: map.getZoom() + delta, duration: 250 });
+      const around = x != null && x >= 0 && !state.follow ? map.unproject([x, y]) : undefined;
+      map.easeTo({ zoom: map.getZoom() + delta, around, duration: 250 });
     },
     setPadding(top, right, bottom, left) {
       state.padding = { top, right, bottom, left };

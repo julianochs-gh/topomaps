@@ -4,6 +4,7 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.os.Bundle
 import android.view.WindowManager
+import android.widget.FrameLayout
 import android.webkit.GeolocationPermissions
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -69,15 +70,23 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        // Keep the web UI clear of status and navigation bars (Android 15 is edge-to-edge).
-        ViewCompat.setOnApplyWindowInsetsListener(web) { v, insets ->
+        // Keep the web UI clear of status/navigation bars and let it shrink above the keyboard,
+        // so the bottom search bar rides up with it (Android 15 is always edge-to-edge).
+        val container = FrameLayout(this).apply {
+            setBackgroundColor(0xFF0B0F12.toInt())
+            addView(web, FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT,
+            ))
+        }
+        ViewCompat.setOnApplyWindowInsetsListener(container) { v, insets ->
             val bars = insets.getInsets(
                 WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
             )
-            v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
+            v.setPadding(bars.left, bars.top, bars.right, maxOf(bars.bottom, ime.bottom))
             WindowInsetsCompat.CONSUMED
         }
-        setContentView(web)
+        setContentView(container)
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
