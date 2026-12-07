@@ -7,3 +7,4 @@ local.properties
 *.keystore
 *.jks
 captures/
+app/src/main/assets/map/data/

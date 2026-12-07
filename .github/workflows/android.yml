@@ -37,6 +37,8 @@ jobs:
           echo "${{ secrets.TOPO_KEYSTORE_BASE64 }}" | base64 -d > "$RUNNER_TEMP/release.jks"
           echo "TOPO_KEYSTORE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
 
+      - name: Whitewater data from Rivermap (ODbL)
+        run: node tools/rivermap.mjs app/src/main/assets/map/data/whitewater.json || echo "::warning::Rivermap download failed, building without whitewater data"
       - name: Build APK
         env:
           TOPO_KEYSTORE_PASSWORD: ${{ secrets.TOPO_KEYSTORE_PASSWORD }}

@@ -79,6 +79,16 @@ class MainActivity : ComponentActivity() {
                 override fun shouldInterceptRequest(
                     view: WebView, request: WebResourceRequest,
                 ): WebResourceResponse? = loader.shouldInterceptRequest(request.url)
+
+                // Links to other sites (e.g. a rivermap section) open in the browser
+                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                    if (request.url.host == "appassets.androidplatform.net") return false
+                    try {
+                        startActivity(Intent(Intent.ACTION_VIEW, request.url))
+                    } catch (_: Exception) {
+                    }
+                    return true
+                }
             }
             addJavascriptInterface(PhoneBridge(), "TopoBridge")
             webChromeClient = object : WebChromeClient() {

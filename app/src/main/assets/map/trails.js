@@ -1,7 +1,7 @@
 // Outdoor overlays from OpenStreetMap via the Overpass API (no key needed):
 //  - hiking paths with their SAC difficulty (sac_scale T1–T6)
 //  - mountain bike trails with their difficulty (mtb:scale S0–S5)
-//  - whitewater sections with their grade (whitewater:section_grade I–VI)
+//  (whitewater comes from the bundled Rivermap data, see map.js)
 // Data is loaded per map tile around the view and cached in memory.
 (function () {
   "use strict";
@@ -50,16 +50,6 @@
         if (!m) return null;
         const g = Math.min(5, +m[1]);
         return { mtb: g, name: t.name || t["mtb:name"] || "", label: "S" + g };
-      },
-    },
-    whitewater: {
-      // graded sections on the river, plus paddling route relations (route=canoe / whitewater)
-      clause: (b) => `way["whitewater:section_grade"](${b});rel["route"~"^(canoe|whitewater)$"](${b});`,
-      feature(t) {
-        const isRoute = t.type === "route" || t.route === "canoe" || t.route === "whitewater";
-        if (!t["whitewater:section_grade"] && !isRoute) return null;
-        const g = parseGrade(t["whitewater:section_grade"] || t["whitewater:grade"]);
-        return { grade: g, name: t["whitewater:section_name"] || t.name || "", label: g ? "WW " + ROMAN_OUT[g] : "WW" };
       },
     },
   };
@@ -114,7 +104,7 @@
     constructor(map, onStatus) {
       this.map = map;
       this.onStatus = onStatus || (() => {});
-      this.enabled = { hiking: false, mtb: false, whitewater: false };
+      this.enabled = { hiking: false, mtb: false };
       this.cache = new Map();   // tile key -> { kind: features[] }
       this.pending = new Set();
       this.timer = 0;
@@ -152,7 +142,7 @@
         const q = `[out:json][timeout:50];(${Object.values(KINDS).map((k) => k.clause(bbox)).join("")});out tags geom;`;
         try {
           const j = await overpass(q);
-          const out = { hiking: [], mtb: [], whitewater: [] };
+          const out = { hiking: [], mtb: [] };
           for (const el of j.elements || []) {
             if (!el.tags) continue;
             const parts = el.type === "way" ? [{ ref: el.id, geometry: el.geometry }]
@@ -161,7 +151,6 @@
               if (!part.geometry || part.geometry.length < 2) continue;
               const coords = part.geometry.filter(Boolean).map((p) => [p.lon, p.lat]);
               for (const kind in KINDS) {
-                if (el.type === "relation" && kind !== "whitewater") continue;
                 const props = KINDS[kind].feature(el.tags);
                 if (!props) continue;
                 props.id = el.type === "way" ? el.id : `r${el.id}-${part.ref}`;

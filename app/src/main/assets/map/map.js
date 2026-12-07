@@ -178,9 +178,28 @@
   map.on("dragstart", () => setFollow(false));
   map.on("zoomstart", (e) => { if (e.originalEvent && state.navigating) state.userZoomUntil = Date.now() + 15000; });
   const overlays = {};
+  // Whitewater sections: bundled Rivermap extract (built in CI), loaded once when switched on
+  let whitewater = null, wwLoading = false;
+  async function applyWhitewater() {
+    const src = map.getSource("whitewater");
+    if (!src) return;
+    if (!settings.whitewater) { src.setData({ type: "FeatureCollection", features: [] }); return; }
+    if (!whitewater && !wwLoading) {
+      wwLoading = true;
+      try {
+        const r = await fetch("data/whitewater.json");
+        if (!r.ok) throw new Error(r.status);
+        whitewater = await r.json();
+      } catch (e) {
+        if (!CAR) toast("Wildwasser-Daten nicht verfügbar");
+      } finally { wwLoading = false; }
+    }
+    if (whitewater && settings.whitewater) src.setData(whitewater);
+  }
   function applyOverlays() {
+    applyWhitewater();
     if (!overlays.trails) return;
-    for (const k of ["hiking", "mtb", "whitewater"]) overlays.trails.setEnabled(k, !!settings[k]);
+    for (const k of ["hiking", "mtb"]) overlays.trails.setEnabled(k, !!settings[k]);
   }
   map.on("load", () => {
     state.styleReady = true;
@@ -706,6 +725,23 @@
         openTrack(t);
       } else {
         const kind = id.replace("-line", "");
+        if (kind === "whitewater") {
+          const full = whitewater && whitewater.features.find((x) => x.properties.id === pr.id);
+          const cs = full ? full.geometry.coordinates : f.geometry.coordinates;
+          const p = full ? full.properties : pr;
+          const extra = [
+            { label: "Zum Einstieg", primary: true, fn: () => { hideCard(); selectDest({ name: `${p.river} (Einstieg)`, sub: p.section, coord: cs[0] }); } },
+            { label: "Zum Ausstieg", fn: () => { hideCard(); selectDest({ name: `${p.river} (Ausstieg)`, sub: p.section, coord: cs[cs.length - 1] }); } },
+          ];
+          if (p.url) extra.push({ label: "rivermap", fn: () => { location.href = p.url; } });
+          openPlace({ name: p.river || "Wildwasser", sub: p.section, coord: at }, {
+            title: p.river || "Wildwasser", sub: p.section,
+            tag: { text: p.label || "WW", color: WW_COL(+p.g || 0) },
+            info: [p.spot ? `Stellen ${p.spot}` : "", p.exact ? N.fmtDist(lineLen(cs)) : "Verlauf vereinfacht"].filter(Boolean).join(" · "),
+            extra,
+          });
+          return;
+        }
         const full = overlays.trails && overlays.trails.find(kind, pr.id);
         const cs = full ? full.geometry.coordinates : f.geometry.coordinates;
         const name = pr.name || { hiking: "Wanderweg", mtb: "MTB-Trail", whitewater: "Wildwasser-Abschnitt", gravel: "Unbefestigter Weg", roadbike: "Radweg" }[kind];

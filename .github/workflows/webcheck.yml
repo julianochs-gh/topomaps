@@ -20,6 +20,8 @@ jobs:
           npm init -y >/dev/null
           npm install playwright@1.49.1 >/dev/null
           npx playwright install --with-deps chromium >/dev/null
+      - name: Whitewater data
+        run: node tools/rivermap.mjs app/src/main/assets/map/data/whitewater.json || true
       - name: Serve and test
         run: |
           (cd app/src/main/assets/map && python3 -m http.server 8080 >/dev/null 2>&1 &)

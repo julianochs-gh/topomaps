@@ -23,6 +23,8 @@ jobs:
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+      - name: Whitewater data from Rivermap (ODbL)
+        run: node tools/rivermap.mjs app/src/main/assets/map/data/whitewater.json || echo "::warning::Rivermap download failed, building without whitewater data"
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
