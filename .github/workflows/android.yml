@@ -49,6 +49,13 @@ jobs:
           ./gradlew --no-daemon assembleRelease
           cp app/build/outputs/apk/release/app-release.apk TopoMaps.apk
 
+      - name: Check Android Auto entries in the APK manifest
+        run: |
+          AAPT2=$(ls $ANDROID_HOME/build-tools/*/aapt2 | tail -1)
+          $AAPT2 dump xmltree --file AndroidManifest.xml TopoMaps.apk > manifest.txt
+          grep -nE "package=|versionCode|minSdk|targetSdk|service|CarAppService|category|car\.application|minCarApiLevel|NAVIGATION|ACCESS_SURFACE|exported" manifest.txt | head -60
+          $AAPT2 dump xmltree --file res/xml/automotive_app_desc.xml TopoMaps.apk || echo "automotive_app_desc.xml not found under that name"
+          $AAPT2 dump resources TopoMaps.apk | grep -i automotive || true
       - uses: actions/upload-artifact@v4
         with:
           name: TopoMaps-apk
