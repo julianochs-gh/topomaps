@@ -193,7 +193,7 @@
     applyTerrain();
   });
   map.on("zoomend", drawMe);
-  window.__topo = { map, state }; // debugging / automated checks
+  window.__topo = { map, state, overlays }; // debugging / automated checks
 
   function onLocation(coord, bearing, speed, acc) {
     const prev = state.me;

@@ -16,12 +16,11 @@ console.log("styleReady:", await page.evaluate(() => window.__topo && window.__t
   "styleLoaded:", await page.evaluate(() => window.__topo && window.__topo.map.isStyleLoaded()));
 await page.screenshot({ path: "shot-1-dark.png" });
 // switch to light + enable outdoor layers
-await page.evaluate(() => {
-  localStorage.setItem("topo.settings.v1", JSON.stringify(Object.assign(JSON.parse(localStorage.getItem("topo.settings.v1") || "{}"), { hiking: true, mtb: true, whitewater: true, roadbike: true })));
-});
 await page.click("#btn-settings");
 await page.click('#st-theme button[data-v="light"]');
+for (const k of ["hiking", "mtb", "whitewater", "roadbike"]) await page.click("#st-" + k, { force: true });
 await page.click("#set-close");
+console.log("terrain after 3D toggle:", await page.evaluate(() => { document.getElementById("btn-3d").click(); return !!window.__topo.map.getTerrain(); }));
 await page.waitForTimeout(1500);
 await page.screenshot({ path: "shot-2-light.png" });
 await page.reload();
@@ -30,9 +29,10 @@ console.log("after reload styleReady:", await page.evaluate(() => window.__topo.
 await page.evaluate(() => { window.__topo.state.follow = false; window.__topo.map.jumpTo({ center: [9.17, 46.92], zoom: 13 }); });
 await page.waitForTimeout(40000);
 const counts = await page.evaluate(() => {
-  const m = window.__topo.map, out = {};
-  for (const k of ["hiking", "mtb", "whitewater", "cycleroutes"]) {
-    const s = m.getSource(k); out[k] = s && s._data && s._data.features ? s._data.features.length : (s && s._data && s._data.geojson ? s._data.geojson.features.length : "?");
+  const out = {};
+  for (const [k, o] of Object.entries(window.__topo.overlays)) {
+    let n = 0; for (const l of o.cache.values()) n += l.length;
+    out[k] = { enabled: o.enabled, tiles: o.cache.size, features: n };
   }
   return out;
 });
