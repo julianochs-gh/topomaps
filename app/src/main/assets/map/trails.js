@@ -53,9 +53,11 @@
       },
     },
     whitewater: {
-      clause: (b) => `way["whitewater:section_grade"](${b});way["waterway"]["whitewater"](${b});`,
+      // graded sections on the river, plus paddling route relations (route=canoe / whitewater)
+      clause: (b) => `way["whitewater:section_grade"](${b});rel["route"~"^(canoe|whitewater)$"](${b});`,
       feature(t) {
-        if (!t["whitewater:section_grade"] && !t.whitewater) return null;
+        const isRoute = t.type === "route" || t.route === "canoe" || t.route === "whitewater";
+        if (!t["whitewater:section_grade"] && !isRoute) return null;
         const g = parseGrade(t["whitewater:section_grade"] || t["whitewater:grade"]);
         return { grade: g, name: t["whitewater:section_name"] || t.name || "", label: g ? "WW " + ROMAN_OUT[g] : "WW" };
       },
@@ -152,13 +154,19 @@
           const j = await overpass(q);
           const out = { hiking: [], mtb: [], whitewater: [] };
           for (const el of j.elements || []) {
-            if (el.type !== "way" || !el.tags || !el.geometry || el.geometry.length < 2) continue;
-            const coords = el.geometry.filter(Boolean).map((p) => [p.lon, p.lat]);
-            for (const kind in KINDS) {
-              const props = KINDS[kind].feature(el.tags);
-              if (!props) continue;
-              props.id = el.id;
-              out[kind].push({ type: "Feature", properties: props, geometry: { type: "LineString", coordinates: coords } });
+            if (!el.tags) continue;
+            const parts = el.type === "way" ? [{ ref: el.id, geometry: el.geometry }]
+              : el.type === "relation" ? (el.members || []).filter((mb) => mb.type === "way" && mb.geometry) : [];
+            for (const part of parts) {
+              if (!part.geometry || part.geometry.length < 2) continue;
+              const coords = part.geometry.filter(Boolean).map((p) => [p.lon, p.lat]);
+              for (const kind in KINDS) {
+                if (el.type === "relation" && kind !== "whitewater") continue;
+                const props = KINDS[kind].feature(el.tags);
+                if (!props) continue;
+                props.id = el.type === "way" ? el.id : `r${el.id}-${part.ref}`;
+                out[kind].push({ type: "Feature", properties: props, geometry: { type: "LineString", coordinates: coords } });
+              }
             }
           }
           this.cache.set(key, out);
@@ -186,6 +194,13 @@
         }
         src.setData({ type: "FeatureCollection", features });
       }
+    }
+    find(kind, id) {
+      for (const t of this.cache.values()) {
+        const f = (t[kind] || []).find((x) => String(x.properties.id) === String(id));
+        if (f) return f;
+      }
+      return null;
     }
     stats() {
       const out = { tiles: this.cache.size };

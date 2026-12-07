@@ -52,7 +52,7 @@
     const dir = MOD[m] || "";
     switch (t) {
       case "depart": return road ? `Start auf ${road}` : "Start";
-      case "arrive": return "Ziel erreicht";
+      case "arrive": return step.last === false ? "Zwischenstopp erreicht" : "Ziel erreicht";
       case "roundabout": case "rotary": case "roundabout turn":
         return step.exit ? `Im Kreisverkehr ${step.exit}. Ausfahrt nehmen${onto}` : `In den Kreisverkehr${onto}`;
       case "exit roundabout": case "exit rotary": return `Kreisverkehr verlassen${onto}`;
@@ -122,9 +122,14 @@
     return p;
   }
 
+  // route(from, to, mode) or route([p0, p1, …, pn], mode) for stops in between
   async function route(from, to, mode) {
+    let pts;
+    if (Array.isArray(from) && Array.isArray(from[0])) { pts = from; mode = to; }
+    else pts = [from, to];
     mode = ROUTERS[mode] ? mode : "car";
-    const base = `${ROUTERS[mode]}${from[0]},${from[1]};${to[0]},${to[1]}?overview=full&geometries=geojson&steps=true&alternatives=false`;
+    const coordStr = pts.map((p) => `${p[0].toFixed(6)},${p[1].toFixed(6)}`).join(";");
+    const base = `${ROUTERS[mode]}${coordStr}?overview=full&geometries=geojson&steps=true&alternatives=false`;
     let r = mode === "car" ? await fetch(base + "&annotations=maxspeed") : null;
     if (!r || !r.ok) r = await fetch(base); // server without maxspeed support
     if (!r.ok) throw new Error("Routing fehlgeschlagen (" + r.status + ")");
@@ -132,6 +137,7 @@
     if (j.code !== "Ok" || !j.routes.length) throw new Error("Keine Route gefunden");
     const out = prepare(j.routes[0]);
     out.mode = mode;
+    out.waypoints = (j.waypoints || []).map((w) => w.location);
     return out;
   }
 
@@ -175,7 +181,8 @@
     for (let i = 1; i < coords.length; i++) cum.push(cum[i - 1] + haversine(coords[i - 1], coords[i]));
     const steps = [];
     let searchFrom = 0;
-    for (const leg of rt.legs) {
+    for (let li = 0; li < rt.legs.length; li++) {
+      const leg = rt.legs[li];
       for (const s of leg.steps) {
         const loc = s.maneuver.location;
         // nearest vertex at/after previous maneuver
@@ -189,6 +196,7 @@
         const st = {
           type: s.maneuver.type, modifier: s.maneuver.modifier, exit: s.maneuver.exit,
           name: s.name, ref: s.ref, distance: s.distance, duration: s.duration, at: cum[best],
+          last: s.maneuver.type === "arrive" ? li === rt.legs.length - 1 : undefined,
         };
         st.text = instruction(st);
         st.icon = iconFor(st);

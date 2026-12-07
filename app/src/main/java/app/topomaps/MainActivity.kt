@@ -2,7 +2,14 @@ package app.topomaps
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.provider.OpenableColumns
+import android.webkit.JavascriptInterface
+import android.webkit.ValueCallback
+import android.widget.Toast
 import android.view.WindowManager
 import android.widget.FrameLayout
 import android.webkit.GeolocationPermissions
@@ -24,6 +31,25 @@ class MainActivity : ComponentActivity() {
 
     private lateinit var web: WebView
     private var pendingGeo: Pair<String, GeolocationPermissions.Callback>? = null
+    private var fileCallback: ValueCallback<Array<Uri>>? = null
+    private var webReady = false
+    private val pendingGpx = ArrayList<Pair<String, String>>() // text, name
+
+    private val pickFiles = registerForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
+        fileCallback?.onReceiveValue(uris.toTypedArray())
+        fileCallback = null
+    }
+
+    /** Small bridge so the page can say when it is ready for shared GPX files. */
+    private inner class PhoneBridge {
+        @JavascriptInterface
+        fun onWebReady() {
+            runOnUiThread {
+                webReady = true
+                flushGpx()
+            }
+        }
+    }
 
     private val askLocation = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -54,7 +80,17 @@ class MainActivity : ComponentActivity() {
                     view: WebView, request: WebResourceRequest,
                 ): WebResourceResponse? = loader.shouldInterceptRequest(request.url)
             }
+            addJavascriptInterface(PhoneBridge(), "TopoBridge")
             webChromeClient = object : WebChromeClient() {
+                override fun onShowFileChooser(
+                    view: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams,
+                ): Boolean {
+                    fileCallback?.onReceiveValue(null)
+                    fileCallback = callback
+                    pickFiles.launch("*/*")
+                    return true
+                }
+
                 override fun onGeolocationPermissionsShowPrompt(
                     origin: String, callback: GeolocationPermissions.Callback,
                 ) {
@@ -101,6 +137,57 @@ class MainActivity : ComponentActivity() {
         } else {
             web.restoreState(savedInstanceState)
         }
+        handleShare(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleShare(intent)
+    }
+
+    /** GPX opened or shared from another app (e.g. Komoot → Share → GPX). */
+    private fun handleShare(intent: Intent?) {
+        if (intent == null) return
+        val uris = ArrayList<Uri>()
+        when (intent.action) {
+            Intent.ACTION_VIEW -> intent.data?.let { uris += it }
+            Intent.ACTION_SEND -> {
+                val u: Uri? = if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                    else @Suppress("DEPRECATION") intent.getParcelableExtra(Intent.EXTRA_STREAM)
+                if (u != null) uris += u
+                else if (intent.getStringExtra(Intent.EXTRA_TEXT)?.contains("komoot", true) == true) {
+                    Toast.makeText(this, "Bitte in Komoot „GPX exportieren“ wählen und die Datei teilen", Toast.LENGTH_LONG).show()
+                }
+            }
+            Intent.ACTION_SEND_MULTIPLE -> {
+                val list: List<Uri>? = if (Build.VERSION.SDK_INT >= 33) intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                    else @Suppress("DEPRECATION") intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM)
+                list?.let { uris += it }
+            }
+        }
+        for (u in uris) {
+            try {
+                val name = contentResolver.query(u, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                    if (c.moveToFirst()) c.getString(0) else null
+                } ?: u.lastPathSegment ?: "Track.gpx"
+                val bytes = contentResolver.openInputStream(u)?.use { it.readBytes() } ?: continue
+                if (bytes.size > 15_000_000) continue
+                pendingGpx += String(bytes, Charsets.UTF_8) to name
+            } catch (e: Exception) {
+                Toast.makeText(this, "Datei konnte nicht gelesen werden", Toast.LENGTH_SHORT).show()
+            }
+        }
+        flushGpx()
+    }
+
+    private fun flushGpx() {
+        if (!webReady || pendingGpx.isEmpty()) return
+        for ((text, name) in pendingGpx) {
+            web.evaluateJavascript(
+                "window.topoApp && topoApp.importGpx(${org.json.JSONObject.quote(text)}, ${org.json.JSONObject.quote(name)})", null,
+            )
+        }
+        pendingGpx.clear()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {

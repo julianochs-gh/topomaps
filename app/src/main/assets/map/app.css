@@ -147,7 +147,7 @@ html.car #speed { transform-origin: left bottom; transform: scale(1.15); }
 html.nav #toast { top: calc(120px + var(--safe-top)); }
 
 /* ---------- settings sheet ---------- */
-#settings { position: absolute; left: 0; right: 0; bottom: 0; height: 78vh; display: flex; flex-direction: column; overflow: hidden;
+#settings, .panel { position: absolute; left: 0; right: 0; bottom: 0; height: 78vh; display: flex; flex-direction: column; overflow: hidden;
   background: var(--panel-solid); border-top: 1px solid var(--line); border-radius: 22px 22px 0 0;
   padding: 0; box-shadow: 0 -10px 40px var(--shadow); }
 .set-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
@@ -181,6 +181,29 @@ html[data-theme="light"] .swatches button { background: var(--sw-l); }
 .legend i.hard { background: var(--ink); }
 .legend i { display: inline-block; width: 14px; height: 14px; border-radius: 4px; margin-right: 6px; vertical-align: -2px; }
 .note { margin: 6px 0 4px; font-size: 13px; line-height: 1.45; color: var(--muted); }
+
+#card { display: flex; flex-direction: column; gap: 12px; padding: 16px 14px 14px 20px;
+  background: var(--panel-solid); border: 1px solid var(--line); border-radius: 20px; box-shadow: 0 10px 30px var(--shadow); }
+.c-main { flex: 1; min-width: 0; }
+#c-title { font-size: 20px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#c-sub { color: var(--muted); font-size: 14px; }
+#c-info { font-size: 14px; margin-top: 4px; }
+#c-info .tag { display: inline-block; padding: 2px 8px; border-radius: 8px; font-weight: 700; color: #fff; margin-right: 6px; }
+#c-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+#c-actions .btn { height: 44px; }
+#s-stops { display: flex; flex-wrap: wrap; gap: 6px; }
+#s-stops .chip { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 4px 0 10px; border-radius: 16px;
+  background: var(--chip); font-size: 14px; max-width: 100%; }
+#s-stops .chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 180px; }
+#s-stops .chip button { width: 26px; height: 26px; border: 0; border-radius: 50%; background: none; color: var(--muted); font-size: 18px; }
+.file-btn { display: grid; place-items: center; cursor: pointer; margin-top: 8px; }
+#tr-list { list-style: none; margin: 8px 0 0; padding: 0; }
+#tr-list li { display: flex; align-items: center; gap: 10px; min-height: 58px; border-bottom: 1px solid var(--line); }
+#tr-list .sw-dot { width: 14px; height: 14px; border-radius: 4px; flex: none; }
+#tr-list .t-txt { flex: 1; min-width: 0; cursor: pointer; }
+#tr-list .t-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#tr-list .t-sub { font-size: 13px; color: var(--muted); }
+#tr-list button { height: 36px; padding: 0 10px; border: 0; border-radius: 10px; background: var(--chip); color: var(--ink); font: inherit; font-size: 13px; }
 
 [hidden] { display: none !important; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

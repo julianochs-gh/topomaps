@@ -63,6 +63,7 @@
     trafficTimer: 0,
     trafficText: "",
     userZoomUntil: 0,  // manual zoom during navigation is kept for a while
+    stops: [],         // waypoints between here and the destination
   };
 
   // ---------------- History & favourites ----------------
@@ -319,6 +320,7 @@
   async function selectDest(d, keepHistory) {
     hideResults();
     if (!state.me) { toast("Noch kein Standort – bitte GPS aktivieren"); return; }
+    setBackcountry(null);
     state.dest = d;
     setDestPin(d.coord);
     if (!keepHistory) addHistory(d);
@@ -326,10 +328,13 @@
     $("clear").hidden = false;
     clearTraffic();
     try {
-      const r = await N.route(state.me.coord, d.coord, settings.travelMode || "car");
+      const pts = [state.me.coord, ...state.stops.map((x) => x.coord), d.coord];
+      const r = await N.route(pts, settings.travelMode || "car");
       state.route = r;
       state.tracker = null;
       setRouteLine(r.coords);
+      renderStops();
+      hideCard();
       $("s-title").textContent = d.name;
       $("s-sub").textContent = `${N.fmtDist(r.distance)} · ${N.fmtDur(r.duration)}` + (d.sub ? ` · ${d.sub}` : "");
       $("s-fav").setAttribute("aria-pressed", isFav(d) ? "true" : "false");
@@ -343,6 +348,97 @@
       $("searchbar").hidden = true;
       fitRoute();
     } catch (e) { toast(e.message); }
+  }
+
+  function renderStops() {
+    const src = map.getSource("stops");
+    if (src) src.setData({ type: "FeatureCollection", features: state.stops.map((p, i) => ({
+      type: "Feature", properties: { n: i + 1 }, geometry: { type: "Point", coordinates: p.coord } })) });
+    if (CAR) return;
+    const box = $("s-stops");
+    box.innerHTML = "";
+    state.stops.forEach((p, i) => {
+      const c = document.createElement("span"); c.className = "chip";
+      const t = document.createElement("span"); t.textContent = `${i + 1}. ${p.name}`;
+      const x = document.createElement("button"); x.type = "button"; x.textContent = "×";
+      x.setAttribute("aria-label", "Zwischenstopp entfernen");
+      x.addEventListener("click", () => { state.stops.splice(i, 1); if (state.dest) selectDest(state.dest, true); else renderStops(); });
+      c.append(t, x); box.appendChild(c);
+    });
+    box.hidden = !state.stops.length || state.navigating;
+  }
+
+  function addStop(p) {
+    state.stops.push({ name: p.name, sub: p.sub || "", coord: p.coord });
+    toast(`Zwischenstopp ${state.stops.length} hinzugefügt`);
+    if (state.dest) selectDest(state.dest, true); else renderStops();
+  }
+
+  function setBackcountry(gj) {
+    const src = map.getSource("backcountry");
+    if (src) src.setData(gj || { type: "FeatureCollection", features: [] });
+  }
+
+  // ---- info card (long press, tapped trail, peak, track …) ----
+  function hideCard() { if (!CAR) $("card").hidden = true; if (!state.route && !CAR) $("searchbar").hidden = false; }
+  function showCard(o) {
+    if (CAR) return;
+    hideResults();
+    $("c-title").textContent = o.title || "Ort";
+    $("c-sub").textContent = o.sub || "";
+    const info = $("c-info"); info.innerHTML = "";
+    if (o.tag) {
+      const t = document.createElement("span"); t.className = "tag"; t.textContent = o.tag.text;
+      t.style.background = o.tag.color; info.appendChild(t);
+    }
+    if (o.info) info.appendChild(document.createTextNode(o.info));
+    const acts = $("c-actions"); acts.innerHTML = "";
+    for (const a of o.actions || []) {
+      const b = document.createElement("button"); b.type = "button";
+      b.className = "btn " + (a.primary ? "primary" : "ghost"); b.textContent = a.label;
+      b.addEventListener("click", a.fn); acts.appendChild(b);
+    }
+    $("card").hidden = false;
+    $("searchbar").hidden = true;
+    if (!state.navigating) $("sheet").hidden = true;
+  }
+  function placeActions(p, extra) {
+    const acts = [{ label: "Route", primary: true, fn: () => { hideCard(); selectDest(p); } }];
+    if (state.dest && !state.navigating) acts.push({ label: "Als Zwischenstopp", fn: () => { hideCard(); addStop(p); } });
+    acts.push({ label: isFav(p) ? "★ Favorit" : "☆ Favorit", fn: () => { toggleFav(p); showCard(Object.assign({}, lastCard, { actions: placeActions(p, extra) })); } });
+    return (extra || []).concat(acts);
+  }
+  let lastCard = null;
+  function openPlace(p, opts) {
+    lastCard = Object.assign({ title: p.name, sub: p.sub }, opts || {});
+    lastCard.actions = placeActions(p, opts && opts.extra);
+    showCard(lastCard);
+  }
+
+  async function planAscent(peak) {
+    if (!state.me) { toast("Noch kein Standort"); return; }
+    hideCard();
+    toast("Aufstieg wird geplant …");
+    try {
+      const res = await TopoBackcountry.plan(state.me.coord, peak.coord);
+      state.dest = peak; state.stops = [];
+      state.route = res.trail; state.tracker = null;
+      setDestPin(peak.coord);
+      setRouteLine(res.trail.coords);
+      setBackcountry(res.off ? TopoBackcountry.geojson(res.off) : null);
+      let sub = `${N.fmtDist(res.trail.distance)} auf Wegen · ${N.fmtDur(res.trail.duration)}`;
+      if (res.off) sub += ` + ${N.fmtDist(res.off.length)} weglos, ${res.off.ascent} Hm, max. ${res.off.maxSlope}°`;
+      $("s-title").textContent = "Aufstieg " + peak.name;
+      $("s-sub").textContent = sub;
+      $("s-traffic").hidden = true;
+      $("s-fav").hidden = true; $("s-mode").hidden = true;
+      $("s-go").textContent = "Start"; $("s-go").className = "btn primary";
+      $("s-cancel").hidden = false;
+      $("sheet").hidden = false; $("searchbar").hidden = true;
+      renderStops();
+      fitRoute();
+      if (res.off) toast("Gestrichelt: weglos, Farbe = Hangneigung. Gelände selbst prüfen!");
+    } catch (e) { toast(e.message || "Aufstieg nicht gefunden"); }
   }
 
   function fitRoute() {
@@ -373,8 +469,11 @@
   function stopNav() {
     setNavMode(false);
     state.route = null; state.tracker = null; state.dest = null; state.loc = null;
+    state.stops = [];
+    renderStops();
     setRouteLine(null);
     setDestPin(null);
+    setBackcountry(null);
     clearTraffic();
     $("speed").hidden = true;
     $("banner").hidden = true; $("sheet").hidden = true; $("searchbar").hidden = false;
@@ -578,7 +677,110 @@
     $("s-cancel").addEventListener("click", () => stopNav());
     $("s-go").addEventListener("click", () => (state.navigating ? stopNav() : startNav()));
     $("btn-3d").addEventListener("click", () => window.topo.toggle3d());
-    map.on("click", hideResults);
+    const CLICKABLE = ["peak-label", "traffic-dot", "tracks-line", "whitewater-line", "mtb-line", "hiking-line", "gravel-line", "roadbike-line"];
+    const SAC_COL = ["", "#f2c94c", "#f2994a", "#eb5757", "#bb6bd9", "#8e44ad", "#555"];
+    const MTB_COL = ["#3ecf8e", "#4da3ff", "#eb5757", "#a66bff", "#555", "#555"];
+    const WW_COL = (g) => (g >= 5 ? "#a66bff" : g >= 4 ? "#eb5757" : g >= 3 ? "#f2994a" : "#4da3ff");
+    const lineLen = (cs) => { let l = 0; for (let i = 1; i < cs.length; i++) l += N.haversine(cs[i - 1], cs[i]); return l; };
+    map.on("click", (e) => {
+      hideResults();
+      if (Date.now() - lastPick < 800) return;
+      const layers = CLICKABLE.filter((id) => map.getLayer(id) && map.getLayoutProperty(id, "visibility") !== "none");
+      const box = [[e.point.x - 12, e.point.y - 12], [e.point.x + 12, e.point.y + 12]];
+      const hits = layers.length ? map.queryRenderedFeatures(box, { layers }) : [];
+      if (!hits.length) { if (!$("card").hidden) hideCard(); return; }
+      hits.sort((a, b) => CLICKABLE.indexOf(a.layer.id) - CLICKABLE.indexOf(b.layer.id));
+      const f = hits[0], pr = f.properties || {}, id = f.layer.id;
+      const at = [e.lngLat.lng, e.lngLat.lat];
+      if (id === "peak-label") {
+        const coord = f.geometry.coordinates;
+        const peak = { name: pr["name:de"] || pr.name || "Gipfel", sub: pr.ele ? `${pr.ele} m` : "", coord };
+        openPlace(peak, { info: "Gipfel", extra: [{ label: "Aufstieg planen", primary: true, fn: () => planAscent(peak) }] });
+      } else if (id === "traffic-dot") {
+        const ev = state.traffic.find((x) => N.haversine(x.coord, f.geometry.coordinates) < 30);
+        showCard({ title: ev ? ev.label : "Verkehrsmeldung", sub: ev ? ev.sub || ev.title : "",
+          info: ev ? [ev.delayMin ? `+${ev.delayMin} min` : "", ev.desc].filter(Boolean).join(" · ") : "", actions: [] });
+      } else if (id === "tracks-line") {
+        const t = TopoGpx.load().find((x) => x.id === pr.id);
+        if (!t) return;
+        openTrack(t);
+      } else {
+        const kind = id.replace("-line", "");
+        const full = overlays.trails && overlays.trails.find(kind, pr.id);
+        const cs = full ? full.geometry.coordinates : f.geometry.coordinates;
+        const name = pr.name || { hiking: "Wanderweg", mtb: "MTB-Trail", whitewater: "Wildwasser-Abschnitt", gravel: "Unbefestigter Weg", roadbike: "Radweg" }[kind];
+        let tag = null;
+        if (kind === "hiking") tag = { text: "T" + pr.sac, color: SAC_COL[pr.sac] || "#555" };
+        if (kind === "mtb") tag = { text: "S" + pr.mtb, color: MTB_COL[pr.mtb] || "#555" };
+        if (kind === "whitewater") tag = { text: pr.label || "WW", color: WW_COL(+pr.grade || 0) };
+        const point = { name, sub: "", coord: at };
+        const extra = [];
+        if (kind === "whitewater" && cs.length > 1) {
+          extra.push({ label: "Zum Einstieg", primary: true, fn: () => { hideCard(); selectDest({ name: name + " (Einstieg)", sub: "", coord: cs[0] }); } });
+          extra.push({ label: "Zum Ausstieg", fn: () => { hideCard(); selectDest({ name: name + " (Ausstieg)", sub: "", coord: cs[cs.length - 1] }); } });
+        }
+        openPlace(point, { title: name, sub: full ? N.fmtDist(lineLen(cs)) + " Abschnitt" : "", tag, extra });
+      }
+    });
+
+    // ---- GPX tracks ----
+    function renderTracks() {
+      const src = map.getSource("tracks");
+      if (src) src.setData(TopoGpx.geojson(TopoGpx.load()));
+    }
+    function openTrack(t) {
+      const start = t.coords[0], end = t.coords[t.coords.length - 1];
+      showCard({ title: t.name, sub: `${N.fmtDist(t.length)}${t.ascent ? ` · ${t.ascent} Hm` : ""}`, actions: [
+        { label: "Zum Start", primary: true, fn: () => { hideCard(); selectDest({ name: t.name + " (Start)", sub: "", coord: [start[0], start[1]] }); } },
+        { label: "Zum Ende", fn: () => { hideCard(); selectDest({ name: t.name + " (Ende)", sub: "", coord: [end[0], end[1]] }); } },
+        { label: "Ganzer Track", fn: () => fitCoords(t.coords) },
+      ] });
+    }
+    function fitCoords(cs) {
+      const b = new maplibregl.LngLatBounds(); cs.forEach((c) => b.extend([c[0], c[1]]));
+      setFollow(false);
+      map.fitBounds(b, { padding: { top: 60, bottom: $("bottom").offsetHeight + 30, left: 40, right: 40 }, duration: 700 });
+    }
+    function renderTrackList() {
+      const ul = $("tr-list"); ul.innerHTML = "";
+      const list = TopoGpx.load();
+      if (!list.length) { const li = document.createElement("li"); li.className = "t-sub"; li.textContent = "Noch keine Tracks importiert."; ul.appendChild(li); }
+      list.forEach((t) => {
+        const li = document.createElement("li");
+        const dot = document.createElement("span"); dot.className = "sw-dot"; dot.style.background = t.color;
+        const txt = document.createElement("div"); txt.className = "t-txt";
+        const n = document.createElement("div"); n.className = "t-name"; n.textContent = t.name;
+        const sub = document.createElement("div"); sub.className = "t-sub"; sub.textContent = `${N.fmtDist(t.length)}${t.ascent ? ` · ${t.ascent} Hm` : ""}`;
+        txt.append(n, sub);
+        txt.addEventListener("click", () => { $("tracks").hidden = true; $("bottom").hidden = false; if (!t.visible) toggle(); fitCoords(t.coords); openTrack(t); });
+        const vis = document.createElement("button"); vis.type = "button"; vis.textContent = t.visible ? "Ausblenden" : "Zeigen";
+        const toggle = () => { const all = TopoGpx.load(); const x = all.find((y) => y.id === t.id); x.visible = !x.visible; TopoGpx.save(all); renderTracks(); renderTrackList(); };
+        vis.addEventListener("click", toggle);
+        const del = document.createElement("button"); del.type = "button"; del.textContent = "Löschen";
+        del.addEventListener("click", () => { TopoGpx.save(TopoGpx.load().filter((y) => y.id !== t.id)); renderTracks(); renderTrackList(); });
+        li.append(dot, txt, vis, del); ul.appendChild(li);
+      });
+    }
+    function importGpx(text, name) {
+      try {
+        const t = TopoGpx.add(text, name);
+        renderTracks(); renderTrackList();
+        $("tracks").hidden = true; $("bottom").hidden = false;
+        fitCoords(t.coords);
+        openTrack(t);
+        toast(`„${t.name}“ importiert`);
+      } catch (e) { toast(e.message); }
+    }
+    window.topoApp = { importGpx }; // called by Android for files shared from Komoot etc.
+    $("btn-tracks").addEventListener("click", () => { hideResults(); renderTrackList(); $("tracks").hidden = false; $("bottom").hidden = true; });
+    $("tr-close").addEventListener("click", () => { $("tracks").hidden = true; $("bottom").hidden = false; });
+    $("tr-file").addEventListener("change", async (e) => {
+      for (const f of e.target.files) importGpx(await f.text(), f.name);
+      e.target.value = "";
+    });
+    $("c-close").addEventListener("click", () => { hideCard(); if (!state.dest) setDestPin(null); });
+    map.on("load", renderTracks);
+    if (bridge && bridge.onWebReady) bridge.onWebReady();
     // Long press anywhere on the map -> destination pin + route preview
     let lastPick = 0;
     function pickPoint(lngLat) {
@@ -587,16 +789,13 @@
       hideResults();
       const coord = [lngLat.lng, lngLat.lat];
       try { navigator.vibrate && navigator.vibrate(25); } catch (e) { /* ignore */ }
-      setDestPin(coord);
+      if (!state.dest) setDestPin(coord);
       const fallback = { name: "Markierter Punkt", sub: `${coord[1].toFixed(5)}, ${coord[0].toFixed(5)}`, coord };
-      $("s-title").textContent = fallback.name;
-      $("s-sub").textContent = "Route wird berechnet …";
-      $("s-traffic").hidden = true;
-      $("sheet").hidden = false;
-      $("searchbar").hidden = true;
-      N.reverse(coord)
-        .then((p) => selectDest(p ? Object.assign(p, { coord }) : fallback))
-        .catch(() => selectDest(fallback));
+      openPlace(fallback);
+      N.reverse(coord).then((p) => {
+        if (!p || $("card").hidden || lastCard.title !== fallback.name) return;
+        openPlace(Object.assign(p, { coord }));
+      }).catch(() => {});
     }
     let lp = null;
     const cancelLp = () => { if (lp) { clearTimeout(lp.t); lp = null; } };
@@ -669,5 +868,6 @@
     },
   };
 
+  if (CAR) map.on("load", () => { const src = map.getSource("tracks"); if (src) src.setData(TopoGpx.geojson(TopoGpx.load())); });
   if (bridge && bridge.onMapReady) map.once("load", () => { pushPlaces(); bridge.onMapReady(); });
 })();

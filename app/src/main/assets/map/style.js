@@ -285,7 +285,9 @@
         0, "#3ecf8e", 1, "#4da3ff", 2, "#eb5757", 3, "#a66bff", P.hard] },
       "whitewater-line": { "line-color": ["step", ["get", "grade"],
         "#4da3ff", 3, "#f2994a", 4, "#eb5757", 5, "#a66bff"] },
-      "outdoor-label": { "text-halo-color": P.bg },
+      "outdoor-label": { "text-color": P.label, "text-halo-color": P.bg },
+      "stop-dot": { "circle-color": P.route, "circle-stroke-color": P.puckStroke },
+      "stop-num": { "text-color": P.puckStroke },
       "peak-label": { "text-color": P.placeMinor, "text-halo-color": P.bg, "icon-color": P.placeMinor },
     };
     for (const [cls, key, stops] of ROADS) p["road-" + cls[0]] = { "line-color": P[key], "line-width": w(stops, s.roadWidth) };
@@ -419,6 +421,9 @@
           tiles: ["https://tile.waymarkedtrails.org/cycling/{z}/{x}/{y}.png"] },
         whitewater: { type: "geojson", data: { type: "FeatureCollection", features: [] } },
         dest: { type: "geojson", data: { type: "FeatureCollection", features: [] } },
+        stops: { type: "geojson", data: { type: "FeatureCollection", features: [] } },
+        tracks: { type: "geojson", data: { type: "FeatureCollection", features: [] } },
+        backcountry: { type: "geojson", data: { type: "FeatureCollection", features: [] } },
       },
       layers: [
         { id: "bg", type: "background", paint: {} },
@@ -489,6 +494,11 @@
           },
         },
         {
+          id: "tracks-line", type: "line", source: "tracks",
+          layout: { "line-cap": "round", "line-join": "round" },
+          paint: { "line-color": ["get", "color"], "line-width": ["interpolate", ["linear"], ["zoom"], 8, 2.5, 16, 6], "line-opacity": 0.9 },
+        },
+        {
           id: "route-casing", type: "line", source: "route",
           layout: { "line-cap": "round", "line-join": "round" },
           paint: { "line-width": w([6, 5, 14, 12, 18, 30]), "line-blur": 2 },
@@ -497,6 +507,15 @@
           id: "route-line", type: "line", source: "route",
           layout: { "line-cap": "round", "line-join": "round" },
           paint: { "line-width": w([6, 2.5, 14, 6, 18, 18]) },
+        },
+        {
+          id: "backcountry-line", type: "line", source: "backcountry",
+          layout: { "line-cap": "butt", "line-join": "round" },
+          paint: {
+            "line-color": ["match", ["get", "cls"], 0, "#9be38a", 1, "#4da3ff", 2, "#eb5757", "#a66bff"],
+            "line-width": ["interpolate", ["linear"], ["zoom"], 10, 3, 16, 7],
+            "line-dasharray": [1.2, 0.9],
+          },
         },
         {
           id: "contour-label", type: "symbol", source: "contours", "source-layer": "contours", minzoom: 11,
@@ -565,7 +584,7 @@
             "symbol-placement": "line", "text-field": ["get", "label"], "text-font": ["Noto Sans Bold"],
             "text-size": 11, "symbol-spacing": 300,
           },
-          paint: { "text-color": "#ffffff", "text-halo-width": 2 },
+          paint: { "text-halo-width": 2 },
         },
         {
           id: "peak-label", type: "symbol", source: "omt", "source-layer": "mountain_peak", minzoom: 9,
@@ -604,6 +623,16 @@
             "text-allow-overlap": true, "text-ignore-placement": true,
           },
           paint: { "text-color": "#ffffff" },
+        },
+        {
+          id: "stop-dot", type: "circle", source: "stops",
+          paint: { "circle-radius": 11, "circle-stroke-width": 2.5 },
+        },
+        {
+          id: "stop-num", type: "symbol", source: "stops",
+          layout: { "text-field": ["to-string", ["get", "n"]], "text-font": ["Noto Sans Bold"], "text-size": 12,
+            "text-allow-overlap": true, "text-ignore-placement": true },
+          paint: {},
         },
         {
           id: "dest-pin", type: "symbol", source: "dest",
