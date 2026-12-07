@@ -138,6 +138,7 @@
       label: "#d9dfdb", labelHalo: "#0b0f12", refText: "#1a1208", refHalo: "#f2a25c",
       sky: "#0b0f12", horizon: "#132322", puckStroke: "#062420",
       place: "#f1f4f2", placeMinor: "#b9c4c0",
+      water: "#4a8fd0", waterFill: "rgba(74,143,208,0.22)", waterLabel: "#7fb2e3",
       snow: [255, 255, 255], snowA: 0.16, snowLine: "rgba(255,255,255,0.75)",
     },
     light: {
@@ -148,6 +149,7 @@
       label: "#111111", labelHalo: "#ffffff", refText: "#ffffff", refHalo: "#111111",
       sky: "#ffffff", horizon: "#e9eceb", puckStroke: "#ffffff",
       place: "#000000", placeMinor: "#333333",
+      water: "#1f6fb8", waterFill: "rgba(31,111,184,0.16)", waterLabel: "#1f5e9c",
       snow: [150, 190, 225], snowA: 0.22, snowLine: "rgba(40,95,150,0.65)",
     },
   };
@@ -193,6 +195,7 @@
     snow: true,           // snow tint above the snow line
     snowline: 1500,       // m
     peakLabels: true,     // mountain peak names + height
+    water: true,          // rivers, streams and lakes
     placeLabels: true,    // city / town names
     placeLevel: 2,        // 1 big cities, 2 + towns, 3 + villages, 4 everything
     travelMode: "car",    // car | bike | foot
@@ -264,6 +267,9 @@
       "me-accuracy": { "circle-color": P.route },
       "place-label": { "text-color": ["match", ["get", "class"], ["city", "town"], P.place, P.placeMinor], "text-halo-color": P.bg },
       "traffic-dot": { "circle-stroke-color": P.bg },
+      "water-fill": { "fill-color": P.waterFill },
+      "waterway": { "line-color": P.water },
+      "waterway-label": { "text-color": P.waterLabel, "text-halo-color": P.bg },
       "peak-label": { "text-color": P.placeMinor, "text-halo-color": P.bg, "icon-color": P.placeMinor },
     };
     for (const [cls, key, stops] of ROADS) p["road-" + cls[0]] = { "line-color": P[key], "line-width": w(stops, s.roadWidth) };
@@ -393,6 +399,24 @@
           filter: ["==", ["get", "level"], 0], paint: {} },
         { id: "contour-major", type: "line", source: "contours", "source-layer": "contours",
           filter: [">", ["get", "level"], 0], paint: {} },
+        {
+          id: "water-fill", type: "fill", source: "omt", "source-layer": "water",
+          filter: ["!=", ["get", "brunnel"], "tunnel"],
+          layout: { visibility: s.water ? "visible" : "none" }, paint: {},
+        },
+        {
+          id: "waterway", type: "line", source: "omt", "source-layer": "waterway",
+          filter: ["all", ["!=", ["get", "brunnel"], "tunnel"],
+            ["match", ["get", "class"], ["river", "canal", "stream"], true, false]],
+          layout: { visibility: s.water ? "visible" : "none", "line-cap": "round", "line-join": "round" },
+          paint: {
+            "line-width": ["interpolate", ["exponential", 1.4], ["zoom"],
+              8, ["match", ["get", "class"], "stream", 0, 0.8],
+              11, ["match", ["get", "class"], "stream", 0, 1.4],
+              12, ["match", ["get", "class"], "stream", 0.6, 1.6],
+              16, ["match", ["get", "class"], "stream", 1.6, 5]],
+          },
+        },
         ...roadLayers(),
         {
           id: "route-casing", type: "line", source: "route",
@@ -453,6 +477,17 @@
             "text-max-width": 8,
           },
           paint: { "text-halo-width": 2 },
+        },
+        {
+          id: "waterway-label", type: "symbol", source: "omt", "source-layer": "waterway", minzoom: 11,
+          filter: ["match", ["get", "class"], ["river", "canal"], true, false],
+          layout: {
+            visibility: s.water ? "visible" : "none",
+            "symbol-placement": "line",
+            "text-field": ["coalesce", ["get", "name:de"], ["get", "name"]],
+            "text-font": ["Noto Sans Italic"], "text-size": 12, "symbol-spacing": 500, "text-letter-spacing": 0.05,
+          },
+          paint: { "text-halo-width": 1.6 },
         },
         {
           id: "peak-label", type: "symbol", source: "omt", "source-layer": "mountain_peak", minzoom: 9,
@@ -520,6 +555,9 @@
     }
     if (map.setSky) map.setSky(skySpec(P));
     if (map.getLayer("contour-label")) map.setLayoutProperty("contour-label", "visibility", s.contourLabels ? "visible" : "none");
+    for (const id of ["water-fill", "waterway", "waterway-label"]) {
+      if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", s.water ? "visible" : "none");
+    }
     if (map.getLayer("peak-label")) map.setLayoutProperty("peak-label", "visibility", s.peakLabels ? "visible" : "none");
     if (!map.hasImage("peak")) map.addImage("peak", peakImage(), { pixelRatio: 2, sdf: true });
     if (map.getLayer("place-label")) {
