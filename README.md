@@ -10,14 +10,22 @@ Eine dunkle Navigationskarte, die nur zwei Dinge zeigt: **Höhenlinien und Stra�
 
 ### Android Auto freischalten (einmalig)
 
-Android Auto zeigt nur Apps aus dem Play Store an, solange man das nicht umstellt:
+Android Auto zeigt nachträglich installierte Apps mit der Car App Library (wie TopoMaps) nicht an, auch nicht mit „Unbekannte Quellen“. Es zeigt sie aber, wenn als Installationsquelle der Play Store eingetragen ist. Das geht über einen Computer:
 
-1. Android Auto öffnen (Einstellungen → Verbundene Geräte → Android Auto).
-2. Ganz unten zehnmal auf **Version** tippen und den Entwicklermodus bestätigen.
-3. Oben rechts im Menü **Entwicklereinstellungen** öffnen und **Unbekannte Quellen** aktivieren.
-4. Unter **Launcher anpassen** sicherstellen, dass TopoMaps aktiviert ist.
+1. [Android SDK Platform-Tools](https://developer.android.com/tools/releases/platform-tools) herunterladen und entpacken.
+2. Am Handy die Entwickleroptionen freischalten (7× auf die Build-Nummer tippen) und dort **USB-Debugging** einschalten.
+3. Handy per USB verbinden, die Abfrage „USB-Debugging zulassen?“ bestätigen.
+4. Im Platform-Tools-Ordner ein Terminal öffnen und installieren (Windows: `.\adb` statt `adb`):
 
-Danach steht TopoMaps im Auto im App-Launcher.
+   ```
+   adb devices
+   adb install -r -i com.android.vending TopoMaps.apk
+   ```
+
+5. Prüfen: `adb shell pm list packages -i app.topomaps` muss `installer=com.android.vending` zeigen.
+6. Android Auto beenden erzwingen, unter „Launcher anpassen“ TopoMaps aktivieren, neu mit dem Auto verbinden.
+
+Updates immer auf diese Weise installieren – eine Installation über den Browser setzt die Quelle zurück, und TopoMaps verschwindet wieder aus Android Auto.
 
 ## Bedienung
 
