@@ -49,7 +49,14 @@ for (const url of [
     const r = await fetch(url, { method: "POST", body: "data=" + encodeURIComponent(q), headers: { "Content-Type": "application/x-www-form-urlencoded", "User-Agent": "TopoMaps-CI/0.2 (+https://github.com/julianochs-gh/topomaps)" } });
     const txt = await r.text();
     let n = "-";
-    try { n = JSON.parse(txt).elements.length; } catch (e) { n = "not json: " + txt.slice(0, 160).replace(/\s+/g, " "); }
+    try { n = JSON.parse(txt).elements.length; } catch (e) { n = "not json: " + txt.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").slice(0, 400); }
     console.log(`MIRROR ${url} -> ${r.status} in ${Date.now() - t} ms, elements: ${n}, cors: ${r.headers.get("access-control-allow-origin")}`);
   } catch (e) { console.log(`MIRROR ${url} -> ${e.message}`); }
+}
+
+for (const u of ["https://tile.waymarkedtrails.org/hiking/12/2152/1442.png", "https://tile.waymarkedtrails.org/mtb/12/2152/1442.png"]) {
+  try {
+    const r = await fetch(u, { headers: { Origin: "https://appassets.androidplatform.net", "User-Agent": "Mozilla/5.0 TopoMaps-CI" } });
+    console.log(`WMT ${u} -> ${r.status} ${r.headers.get("content-type")} cors=${r.headers.get("access-control-allow-origin")} bytes=${(await r.arrayBuffer()).byteLength}`);
+  } catch (e) { console.log(`WMT ${u} -> ${e.message}`); }
 }
