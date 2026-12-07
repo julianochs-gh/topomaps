@@ -410,7 +410,13 @@
         traffic: { type: "geojson", data: { type: "FeatureCollection", features: [] } },
         hiking: { type: "geojson", data: { type: "FeatureCollection", features: [] } },
         mtb: { type: "geojson", data: { type: "FeatureCollection", features: [] } },
-        cycleroutes: { type: "geojson", data: { type: "FeatureCollection", features: [] } },
+        wmt_hiking: { type: "raster", tileSize: 256, maxzoom: 17,
+          tiles: ["https://tile.waymarkedtrails.org/hiking/{z}/{x}/{y}.png"],
+          attribution: 'Routen: <a href="https://waymarkedtrails.org" target="_blank">Waymarked Trails</a> (CC BY-SA)' },
+        wmt_mtb: { type: "raster", tileSize: 256, maxzoom: 17,
+          tiles: ["https://tile.waymarkedtrails.org/mtb/{z}/{x}/{y}.png"] },
+        wmt_cycling: { type: "raster", tileSize: 256, maxzoom: 17,
+          tiles: ["https://tile.waymarkedtrails.org/cycling/{z}/{x}/{y}.png"] },
         whitewater: { type: "geojson", data: { type: "FeatureCollection", features: [] } },
         dest: { type: "geojson", data: { type: "FeatureCollection", features: [] } },
       },
@@ -439,14 +445,12 @@
           },
         },
         ...roadLayers(),
-        {
-          id: "cycleroute-line", type: "line", source: "cycleroutes",
-          layout: { visibility: s.roadbike ? "visible" : "none", "line-cap": "round", "line-join": "round" },
-          paint: {
-            "line-color": "#3ecf8e", "line-opacity": 0.35,
-            "line-width": ["interpolate", ["linear"], ["zoom"], 10, 3, 16, 10],
-          },
-        },
+        { id: "wmt-hiking", type: "raster", source: "wmt_hiking", minzoom: 8,
+          layout: { visibility: s.hiking ? "visible" : "none" }, paint: { "raster-opacity": 0.7 } },
+        { id: "wmt-mtb", type: "raster", source: "wmt_mtb", minzoom: 8,
+          layout: { visibility: s.mtb ? "visible" : "none" }, paint: { "raster-opacity": 0.7 } },
+        { id: "wmt-cycling", type: "raster", source: "wmt_cycling", minzoom: 7,
+          layout: { visibility: s.roadbike ? "visible" : "none" }, paint: { "raster-opacity": 0.7 } },
         {
           id: "roadbike-line", type: "line", source: "omt", "source-layer": "transportation", minzoom: 11,
           filter: ["all", ["==", ["get", "class"], "path"], ["==", ["get", "subclass"], "cycleway"],
@@ -636,7 +640,8 @@
     }
     if (map.setSky) map.setSky(skySpec(P));
     if (map.getLayer("contour-label")) map.setLayoutProperty("contour-label", "visibility", s.contourLabels ? "visible" : "none");
-    for (const [id, key] of [["gravel-line", "gravel"], ["roadbike-line", "roadbike"], ["cycleroute-line", "roadbike"]]) {
+    for (const [id, key] of [["gravel-line", "gravel"], ["roadbike-line", "roadbike"],
+      ["wmt-hiking", "hiking"], ["wmt-mtb", "mtb"], ["wmt-cycling", "roadbike"]]) {
       if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", s[key] ? "visible" : "none");
     }
     for (const id of ["water-fill", "waterway", "waterway-label"]) {

@@ -178,13 +178,13 @@
   map.on("zoomstart", (e) => { if (e.originalEvent && state.navigating) state.userZoomUntil = Date.now() + 15000; });
   const overlays = {};
   function applyOverlays() {
-    for (const k of ["hiking", "mtb", "whitewater"]) if (overlays[k]) overlays[k].setEnabled(!!settings[k]);
-    if (overlays.cycleroutes) overlays.cycleroutes.setEnabled(!!settings.roadbike);
+    if (!overlays.trails) return;
+    for (const k of ["hiking", "mtb", "whitewater"]) overlays.trails.setEnabled(k, !!settings[k]);
   }
   map.on("load", () => {
     state.styleReady = true;
     try {
-      for (const k of ["hiking", "mtb", "whitewater", "cycleroutes"]) overlays[k] = new TopoTrails.Overlay(map, k);
+      overlays.trails = new TopoTrails.Manager(map);
       applyOverlays();
     } catch (e) { console.error("overlays", e); }
     S.applySettings(map, settings, null, themeName());

@@ -214,6 +214,7 @@ class CarMapRenderer(
         val loader = WebViewAssetLoader.Builder()
             .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(ctx))
             .addPathHandler("/proxy/autobahn/", app.topomaps.nav.AutobahnProxy())
+            .addPathHandler("/proxy/overpass/", app.topomaps.nav.OverpassProxy(ctx))
             .build()
         return WebView(ctx).apply {
             setBackgroundColor(0xFF0B0F12.toInt())

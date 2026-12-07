@@ -28,14 +28,7 @@ await page.waitForTimeout(6000);
 console.log("after reload styleReady:", await page.evaluate(() => window.__topo.state.styleReady), "zoom:", await page.evaluate(() => window.__topo.map.getZoom()));
 await page.evaluate(() => { window.__topo.state.follow = false; window.__topo.map.jumpTo({ center: [9.17, 46.92], zoom: 13 }); });
 await page.waitForTimeout(40000);
-const counts = await page.evaluate(() => {
-  const out = {};
-  for (const [k, o] of Object.entries(window.__topo.overlays)) {
-    let n = 0; for (const l of o.cache.values()) n += l.length;
-    out[k] = { enabled: o.enabled, tiles: o.cache.size, features: n };
-  }
-  return out;
-});
+const counts = await page.evaluate(() => window.__topo.overlays.trails ? window.__topo.overlays.trails.stats() : null);
 console.log("overlay features:", JSON.stringify(counts));
 await page.screenshot({ path: "shot-3-trails.png" });
 const important = logs.filter((l) => /pageerror|\[error\]|\[warn|overpass/.test(l) && !/GL Driver|swiftshader/i.test(l));
@@ -53,7 +46,7 @@ for (const url of [
 ]) {
   const t = Date.now();
   try {
-    const r = await fetch(url, { method: "POST", body: "data=" + encodeURIComponent(q), headers: { "Content-Type": "application/x-www-form-urlencoded" } });
+    const r = await fetch(url, { method: "POST", body: "data=" + encodeURIComponent(q), headers: { "Content-Type": "application/x-www-form-urlencoded", "User-Agent": "TopoMaps-CI/0.2 (+https://github.com/julianochs-gh/topomaps)" } });
     const txt = await r.text();
     let n = "-";
     try { n = JSON.parse(txt).elements.length; } catch (e) { n = "not json: " + txt.slice(0, 160).replace(/\s+/g, " "); }
