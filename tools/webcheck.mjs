@@ -42,3 +42,21 @@ const important = logs.filter((l) => /pageerror|\[error\]|\[warn|overpass/.test(
 console.log("---- errors/warnings ----\n" + important.slice(0, 80).join("\n"));
 console.log("---- failed requests (non-aborted) ----\n" + logs.filter((l) => l.startsWith("[requestfailed]") && !l.includes("ERR_ABORTED")).slice(0, 30).join("\n"));
 await browser.close();
+
+// Overpass mirror check (same query as the app, Elm/Glarus area)
+const q = '[out:json][timeout:25];way["highway"~"^(path|footway|track|steps|bridleway)$"]["sac_scale"](46.88,9.10,46.97,9.25);out tags geom;';
+for (const url of [
+  "https://overpass.private.coffee/api/interpreter",
+  "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
+  "https://overpass-api.de/api/interpreter",
+  "https://overpass.kumi.systems/api/interpreter",
+]) {
+  const t = Date.now();
+  try {
+    const r = await fetch(url, { method: "POST", body: "data=" + encodeURIComponent(q), headers: { "Content-Type": "application/x-www-form-urlencoded" } });
+    const txt = await r.text();
+    let n = "-";
+    try { n = JSON.parse(txt).elements.length; } catch (e) { n = "not json: " + txt.slice(0, 160).replace(/\s+/g, " "); }
+    console.log(`MIRROR ${url} -> ${r.status} in ${Date.now() - t} ms, elements: ${n}, cors: ${r.headers.get("access-control-allow-origin")}`);
+  } catch (e) { console.log(`MIRROR ${url} -> ${e.message}`); }
+}
