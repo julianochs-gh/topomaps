@@ -244,9 +244,9 @@ class CarMapRenderer(
                 override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
                     CarLog.e("WebView-Prozess beendet (crash=${detail.didCrash()}), Karte wird neu erstellt")
                     main.post {
-                        release()
-                        width = 0
-                        lastContainer?.let { onSurfaceAvailable(it) }
+                        this@CarMapRenderer.release()
+                        this@CarMapRenderer.width = 0
+                        this@CarMapRenderer.lastContainer?.let { this@CarMapRenderer.onSurfaceAvailable(it) }
                     }
                     return true
                 }
