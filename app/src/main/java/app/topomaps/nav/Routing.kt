@@ -35,8 +35,16 @@ class Route(
     val steps: List<RouteStep>,
     val distance: Double,
     val duration: Double,
+    /** speed limit per segment in km/h; -1 = no limit, 0 = unknown; null if unavailable */
+    val maxspeeds: IntArray?,
+    /** German motorway ids on the route, e.g. "A7" */
+    val refs: List<String>,
 ) {
     val total: Double get() = cum.last()
+
+    fun maxspeedsJson(): String = maxspeeds?.joinToString(",", "[", "]") ?: "null"
+
+    fun refsJson(): String = refs.joinToString(",", "[", "]") { JSONObject.quote(it) }
 
     fun coordsJson(): String = coords.joinToString(",", "[", "]") {
         String.format(Locale.US, "[%.6f,%.6f]", it.lon, it.lat)
@@ -131,7 +139,11 @@ object Router {
         val url = URL_BASE + String.format(
             Locale.US, "%.6f,%.6f;%.6f,%.6f", from.lon, from.lat, to.lon, to.lat
         ) + "?overview=full&geometries=geojson&steps=true&alternatives=false"
-        val j = Http.getJson(url)
+        val j = try {
+            Http.getJson("$url&annotations=maxspeed")
+        } catch (e: Exception) {
+            Http.getJson(url) // server without maxspeed annotations
+        }
         if (j.optString("code") != "Ok") throw RuntimeException("Keine Route gefunden")
         val routes = j.getJSONArray("routes")
         if (routes.length() == 0) throw RuntimeException("Keine Route gefunden")
@@ -147,8 +159,28 @@ object Router {
         for (i in 1 until coords.size) cum[i] = cum[i - 1] + Geo.dist(coords[i - 1], coords[i])
 
         val steps = ArrayList<RouteStep>()
+        val refs = LinkedHashSet<String>()
+        val refRx = Regex("""\bA\s?(\d{1,3})\b""")
         var searchFrom = 0
         val legs = rt.getJSONArray("legs")
+        val speeds = ArrayList<Int>()
+        var speedsOk = true
+        for (l in 0 until legs.length()) {
+            val ms = legs.getJSONObject(l).optJSONObject("annotation")?.optJSONArray("maxspeed")
+            if (ms == null) { speedsOk = false; break }
+            for (i in 0 until ms.length()) {
+                val m = ms.optJSONObject(i)
+                speeds += when {
+                    m == null -> 0
+                    m.optBoolean("none") -> -1
+                    m.has("speed") -> {
+                        val v = m.optDouble("speed")
+                        (if (m.optString("unit") == "mph") v * 1.609 else v).toInt()
+                    }
+                    else -> 0
+                }
+            }
+        }
         for (l in 0 until legs.length()) {
             val sa = legs.getJSONObject(l).getJSONArray("steps")
             for (s in 0 until sa.length()) {
@@ -164,6 +196,9 @@ object Router {
                 }
                 searchFrom = best
                 val name = st.optString("name").ifEmpty { st.optString("ref") }
+                for (t in listOf(st.optString("ref"), st.optString("name"))) {
+                    refRx.findAll(t).forEach { refs += "A" + it.groupValues[1] }
+                }
                 steps += RouteStep(
                     type = m.optString("type"),
                     modifier = m.optString("modifier").ifEmpty { null },
@@ -175,7 +210,11 @@ object Router {
                 )
             }
         }
-        return Route(coords, cum, steps, rt.getDouble("distance"), rt.getDouble("duration"))
+        val maxspeeds = if (speedsOk && speeds.size == coords.size - 1) speeds.toIntArray() else null
+        return Route(
+            coords, cum, steps, rt.getDouble("distance"), rt.getDouble("duration"),
+            maxspeeds, refs.toList(),
+        )
     }
 }
 

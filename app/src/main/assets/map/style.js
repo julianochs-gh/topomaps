@@ -24,6 +24,8 @@
       minor: "#7c7a75", service: "#55575a", track: "#6b5f4d", casing: "#0b0f12",
       label: "#d9dfdb", labelHalo: "#0b0f12", refText: "#1a1208", refHalo: "#f2a25c",
       sky: "#0b0f12", horizon: "#132322", puckStroke: "#062420",
+      place: "#f1f4f2", placeMinor: "#b9c4c0",
+      snow: [255, 255, 255], snowA: 0.16, snowLine: "rgba(255,255,255,0.75)",
     },
     light: {
       bg: "#ffffff", contourBase: [20, 20, 20], contourMix: 0, minorA: 0.16, majorA: 0.42,
@@ -32,6 +34,8 @@
       minor: "#808080", service: "#a8a8a8", track: "#9a8f80", casing: "#ffffff",
       label: "#111111", labelHalo: "#ffffff", refText: "#ffffff", refHalo: "#111111",
       sky: "#ffffff", horizon: "#e9eceb", puckStroke: "#ffffff",
+      place: "#000000", placeMinor: "#333333",
+      snow: [150, 190, 225], snowA: 0.22, snowLine: "rgba(40,95,150,0.65)",
     },
   };
   // Each accent has a value tuned for dark and for light backgrounds.
@@ -71,6 +75,11 @@
     exaggeration: 1.5,    // terrain exaggeration
     navPitch: 62,         // camera tilt while navigating in 3D (degrees)
     browsePitch: 55,      // camera tilt in 3D while exploring
+    snow: true,           // snow tint above the snow line
+    snowline: 1500,       // m
+    placeLabels: true,    // city / town names
+    placeLevel: 2,        // 1 big cities, 2 + towns, 3 + villages, 4 everything
+    travelMode: "car",    // car | bike | foot
     theme: "dark",        // dark | light | auto
     accent: "teal",
   };
@@ -123,11 +132,11 @@
     const p = {
       bg: { "background-color": P.bg },
       "contour-minor": {
-        "line-color": rgba(P.contour, P.minorA * s.contourOpacity),
+        "line-color": snowy(s, P, rgba(P.contour, P.minorA * s.contourOpacity)),
         "line-width": ["interpolate", ["linear"], ["zoom"], 9, 0.4 * s.contourWidth, 15, 0.9 * s.contourWidth],
       },
       "contour-major": {
-        "line-color": rgba(P.contour, P.majorA * s.contourOpacity),
+        "line-color": snowy(s, P, rgba(P.contour, P.majorA * s.contourOpacity)),
         "line-width": ["interpolate", ["linear"], ["zoom"], 7, 0.5 * s.contourWidth, 15, 1.4 * s.contourWidth],
       },
       "road-tunnel": { "line-color": P.tunnel, "line-width": w([11, 0.6, 18, 10], s.roadWidth) },
@@ -137,10 +146,49 @@
       "road-label": { "text-color": P.label, "text-halo-color": P.labelHalo },
       "road-ref": { "text-color": P.refText, "text-halo-color": P.refHalo },
       "me-accuracy": { "circle-color": P.route },
+      "place-label": { "text-color": ["match", ["get", "class"], ["city", "town"], P.place, P.placeMinor], "text-halo-color": P.bg },
+      "traffic-dot": { "circle-stroke-color": P.bg },
     };
     for (const [cls, key, stops] of ROADS) p["road-" + cls[0]] = { "line-color": P[key], "line-width": w(stops, s.roadWidth) };
     for (const [cls, , stops] of ROADS.slice(4)) p["case-" + cls[0]] = { "line-color": P.casing, "line-width": w(casingStops(stops), s.roadWidth) };
     return p;
+  }
+
+  const PLACE_CLASSES = [
+    ["city"],
+    ["city", "town"],
+    ["city", "town", "village"],
+    ["city", "town", "village", "suburb", "hamlet", "quarter"],
+  ];
+  function placeFilter(level) {
+    const cls = PLACE_CLASSES[Math.max(1, Math.min(4, level | 0)) - 1];
+    return ["match", ["get", "class"], cls, true, false];
+  }
+
+  // Contour lines above the snow line turn white (dark) or ice blue (light)
+  function snowy(s, P, color) {
+    return s.snow ? ["case", [">=", ["get", "ele"], s.snowline], P.snowLine, color] : color;
+  }
+
+  // Flat snow tint from the DEM (color-relief layer, no shading). Added at runtime so an
+  // older renderer without color-relief support just skips it.
+  function snowColor(s, P) {
+    const c = rgba(P.snow, P.snowA);
+    return ["interpolate", ["linear"], ["elevation"],
+      s.snowline - 1, "rgba(0,0,0,0)", s.snowline + 40, c, 9000, c];
+  }
+  function applySnow(map, s, P) {
+    try {
+      if (!map.getLayer("snow")) {
+        map.addLayer({ id: "snow", type: "color-relief", source: "dem",
+          paint: { "color-relief-color": snowColor(s, P), "color-relief-opacity": 1 } }, "contour-minor");
+      } else {
+        map.setPaintProperty("snow", "color-relief-color", snowColor(s, P));
+      }
+      map.setLayoutProperty("snow", "visibility", s.snow ? "visible" : "none");
+    } catch (e) {
+      console.warn("snow layer unavailable", e);
+    }
   }
 
   const skySpec = (P) => ({
@@ -205,6 +253,7 @@
         },
         route: { type: "geojson", data: { type: "FeatureCollection", features: [] } },
         me: { type: "geojson", data: { type: "FeatureCollection", features: [] } },
+        traffic: { type: "geojson", data: { type: "FeatureCollection", features: [] } },
       },
       layers: [
         { id: "bg", type: "background", paint: {} },
@@ -256,6 +305,42 @@
           },
           paint: { "text-halo-width": 3 },
         },
+        {
+          id: "place-label", type: "symbol", source: "omt", "source-layer": "place", minzoom: 5,
+          filter: placeFilter(s.placeLevel),
+          layout: {
+            visibility: s.placeLabels ? "visible" : "none",
+            "text-field": ["coalesce", ["get", "name:de"], ["get", "name"]],
+            "text-font": ["match", ["get", "class"], ["city"], ["literal", ["Noto Sans Bold"]], ["literal", ["Noto Sans Regular"]]],
+            "text-size": ["interpolate", ["linear"], ["zoom"],
+              5, ["match", ["get", "class"], "city", 12, "town", 10, 9],
+              12, ["match", ["get", "class"], "city", 20, "town", 16, "village", 13, 12]],
+            "text-letter-spacing": ["match", ["get", "class"], "city", 0.04, 0.02],
+            "symbol-sort-key": ["get", "rank"],
+            "text-padding": 6,
+            "text-max-width": 8,
+          },
+          paint: { "text-halo-width": 2 },
+        },
+        {
+          id: "traffic-dot", type: "circle", source: "traffic",
+          paint: {
+            "circle-radius": ["interpolate", ["linear"], ["zoom"], 6, 6, 14, 11],
+            "circle-color": ["match", ["get", "kind"], "closure", "#c42b2b", "jam", "#e5484d", "#f29d38"],
+            "circle-stroke-width": 2.5,
+            "circle-pitch-alignment": "viewport",
+          },
+        },
+        {
+          id: "traffic-mark", type: "symbol", source: "traffic",
+          layout: {
+            "text-field": ["match", ["get", "kind"], "closure", "–", "!"],
+            "text-font": ["Noto Sans Bold"],
+            "text-size": ["interpolate", ["linear"], ["zoom"], 6, 10, 14, 16],
+            "text-allow-overlap": true, "text-ignore-placement": true,
+          },
+          paint: { "text-color": "#ffffff" },
+        },
         { id: "me-accuracy", type: "circle", source: "me",
           paint: { "circle-opacity": 0.08, "circle-radius": ["get", "accPx"],
                    "circle-pitch-alignment": "map" } },
@@ -284,10 +369,15 @@
     }
     if (map.setSky) map.setSky(skySpec(P));
     if (map.getLayer("contour-label")) map.setLayoutProperty("contour-label", "visibility", s.contourLabels ? "visible" : "none");
+    if (map.getLayer("place-label")) {
+      map.setLayoutProperty("place-label", "visibility", s.placeLabels ? "visible" : "none");
+      map.setFilter("place-label", placeFilter(s.placeLevel));
+    }
     if (!prev || prev.contourSpacing !== s.contourSpacing) {
       const src = map.getSource("contours");
       if (src && src.setTiles) src.setTiles([contourUrl(s.contourSpacing)]);
     }
+    applySnow(map, s, P);
     const img = puckImage(P);
     if (map.hasImage("puck")) map.updateImage("puck", img); else map.addImage("puck", img, { pixelRatio: 2 });
     return P;

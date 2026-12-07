@@ -34,6 +34,12 @@ class NavController(
     var progress: Progress? = null
         private set
 
+    /** Favourites and recent destinations, mirrored from the web map's storage. */
+    var favorites: List<Place> = emptyList()
+        private set
+    var history: List<Place> = emptyList()
+        private set
+
     private var tracker: Tracker? = null
     private var lastReroute = 0L
     private var rerouting = false
@@ -47,12 +53,16 @@ class NavController(
             override fun onAutoDriveEnabled() {}
         })
         renderer.onMapReady = {
-            route?.let { renderer.setRoute(it.coordsJson()) }
+            route?.let { renderer.setRoute(it) }
             if (navigating) renderer.setNavigating(true)
             LocationHub.location.value?.let(::pushLocation)
         }
         renderer.onFollowChanged = { notifyListeners() }
         renderer.onThemeChanged = { notifyListeners() }
+        renderer.onPlaces = { json -> parsePlaces(json); notifyListeners() }
+        renderer.onTrafficAhead = { text ->
+            if (text.isNotEmpty() && navigating) CarToast.makeText(car, text, CarToast.LENGTH_LONG).show()
+        }
         scope.launch {
             LocationHub.location.collect { l -> if (l != null) onLocation(l) }
         }
@@ -70,7 +80,8 @@ class NavController(
         val r = withContext(Dispatchers.IO) { Router.route(from, place.coord) }
         route = r
         dest = place
-        renderer.setRoute(r.coordsJson())
+        renderer.addHistory(place)
+        renderer.setRoute(r)
         renderer.fitRoute()
         return r
     }
@@ -104,6 +115,25 @@ class NavController(
         renderer.clearRoute()
         renderer.setNavigating(false)
         notifyListeners()
+    }
+
+    private fun parsePlaces(json: String) {
+        fun list(a: org.json.JSONArray?): List<Place> {
+            if (a == null) return emptyList()
+            val out = ArrayList<Place>()
+            for (i in 0 until a.length()) {
+                val o = a.optJSONObject(i) ?: continue
+                val c = o.optJSONArray("coord") ?: continue
+                out += Place(o.optString("name", "Ort"), o.optString("sub"), LngLat(c.optDouble(0), c.optDouble(1)))
+            }
+            return out
+        }
+        try {
+            val o = org.json.JSONObject(json)
+            favorites = list(o.optJSONArray("fav"))
+            history = list(o.optJSONArray("hist"))
+        } catch (_: Exception) {
+        }
     }
 
     private fun pushLocation(l: Location) {
@@ -141,7 +171,7 @@ class NavController(
                 if (!navigating) return@launch
                 route = r
                 tracker = Tracker(r)
-                renderer.setRoute(r.coordsJson())
+                renderer.setRoute(r)
                 CarToast.makeText(car, "Route neu berechnet", CarToast.LENGTH_SHORT).show()
             } catch (_: Exception) {
             } finally {

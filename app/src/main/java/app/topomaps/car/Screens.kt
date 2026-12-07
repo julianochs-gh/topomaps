@@ -130,6 +130,13 @@ class SearchScreen(car: CarContext, nav: NavController) : NavScreen(car, nav) {
         }
     }
 
+    private fun placeRow(p: Place, icon: Int): Row {
+        val row = Row.Builder().setTitle(p.name).setImage(CarUi.buttonIcon(carContext, icon))
+        if (p.sub.isNotEmpty()) row.addText(p.sub)
+        row.setOnClickListener { screenManager.push(RoutePreviewScreen(carContext, nav, p)) }
+        return row.build()
+    }
+
     override fun onGetTemplate(): Template {
         val b = SearchTemplate.Builder(object : SearchTemplate.SearchCallback {
             override fun onSearchTextChanged(searchText: String) = runSearch(searchText, true)
@@ -141,6 +148,14 @@ class SearchScreen(car: CarContext, nav: NavController) : NavScreen(car, nav) {
 
         if (loading) {
             b.setLoading(true)
+        } else if (results.isEmpty() && message == null) {
+            // No query yet: favourites first, then recent destinations
+            val list = ItemList.Builder().setNoItemsMessage("Ziel eingeben oder sprechen")
+            val favs = nav.favorites.take(6)
+            val recent = nav.history.filter { h -> favs.none { it.coord == h.coord } }.take(6 - favs.size.coerceAtMost(5))
+            favs.forEach { list.addItem(placeRow(it, R.drawable.ic_star)) }
+            recent.forEach { list.addItem(placeRow(it, R.drawable.ic_history)) }
+            b.setItemList(list.build())
         } else {
             val list = ItemList.Builder()
             message?.let { list.setNoItemsMessage(it) }

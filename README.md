@@ -21,8 +21,8 @@ Danach steht TopoMaps im Auto im App-Launcher.
 
 ## Bedienung
 
-**Handy:** Ziel oben eingeben oder lange auf die Karte drücken → Route erscheint → *Start*.
-**Auto:** Lupe → Ziel suchen → Route → *Los*. Mit den Kartentasten zoomen, verschieben (Pan) und zentrieren.
+**Handy:** Ziel unten eingeben, aus Favoriten/Verlauf wählen oder lange auf die Karte drücken → Auto, Fahrrad oder zu Fuß wählen → *Start*. Mit dem Stern speicherst du Favoriten.
+**Auto:** Lupe → Favoriten, letzte Ziele oder Suche → Route → *Los*. Mit den Kartentasten zoomen, verschieben (Pan) und zentrieren.
 
 ## Woher die Daten kommen
 
@@ -31,7 +31,8 @@ Danach steht TopoMaps im Auto im App-Launcher.
 | Straßen und Straßennamen | [OpenFreeMap](https://openfreemap.org), © OpenStreetMap-Mitwirkende |
 | Höhenmodell | [AWS Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) (Mapzen, Terrarium) |
 | Höhenlinien | auf dem Gerät berechnet mit [maplibre-contour](https://github.com/onthegomap/maplibre-contour) |
-| Routing | [FOSSGIS OSRM](https://routing.openstreetmap.de) (Auto-Profil) |
+| Routing + Tempolimits | [FOSSGIS OSRM](https://routing.openstreetmap.de) (Auto, Fahrrad, zu Fuß; Tempolimits aus OSM) |
+| Staus, Sperrungen | [Autobahn GmbH API](https://verkehr.autobahn.de/o/autobahn/) (nur deutsche Autobahnen) |
 | Suche | [Photon](https://photon.komoot.io) von komoot |
 
 Alle Dienste sind kostenlos und ohne API-Schlüssel, aber für private Nutzung gedacht. Offline geht es nicht. Karte, Routing und Suche brauchen eine Internetverbindung.

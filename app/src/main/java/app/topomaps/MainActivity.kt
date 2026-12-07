@@ -40,6 +40,7 @@ class MainActivity : ComponentActivity() {
 
         val loader = WebViewAssetLoader.Builder()
             .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
+            .addPathHandler("/proxy/autobahn/", app.topomaps.nav.AutobahnProxy())
             .build()
 
         web = WebView(this).apply {

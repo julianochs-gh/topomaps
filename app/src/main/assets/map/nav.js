@@ -2,8 +2,13 @@
 (function () {
   "use strict";
 
-  const ROUTER = "https://routing.openstreetmap.de/routed-car/route/v1/driving/";
+  const ROUTERS = {
+    car: "https://routing.openstreetmap.de/routed-car/route/v1/driving/",
+    bike: "https://routing.openstreetmap.de/routed-bike/route/v1/driving/",
+    foot: "https://routing.openstreetmap.de/routed-foot/route/v1/driving/",
+  };
   const GEOCODER = "https://photon.komoot.io/api/";
+  const REVERSE = "https://photon.komoot.io/reverse";
 
   const R = 6371008.8;
   const rad = (d) => (d * Math.PI) / 180;
@@ -46,7 +51,7 @@
     const onto = road ? ` auf ${road}` : "";
     const dir = MOD[m] || "";
     switch (t) {
-      case "depart": return road ? `Losfahren auf ${road}` : "Losfahren";
+      case "depart": return road ? `Start auf ${road}` : "Start";
       case "arrive": return "Ziel erreicht";
       case "roundabout": case "rotary": case "roundabout turn":
         return step.exit ? `Im Kreisverkehr ${step.exit}. Ausfahrt nehmen${onto}` : `In den Kreisverkehr${onto}`;
@@ -91,21 +96,77 @@
     const r = await fetch(u);
     if (!r.ok) throw new Error("Suche fehlgeschlagen (" + r.status + ")");
     const j = await r.json();
-    return j.features.map((f) => {
+    return j.features.map(placeFromFeature);
+  }
+
+  function placeFromFeature(f) {
+    {
       const p = f.properties;
       const sub = [p.street && (p.street + (p.housenumber ? " " + p.housenumber : "")), p.postcode, p.city || p.town || p.village, p.country]
         .filter(Boolean).filter((v, i, a) => a.indexOf(v) === i && v !== p.name).join(", ");
       return { name: p.name || p.street || "Ort", sub, coord: f.geometry.coordinates };
-    });
+    }
   }
 
-  async function route(from, to) {
-    const url = `${ROUTER}${from[0]},${from[1]};${to[0]},${to[1]}?overview=full&geometries=geojson&steps=true&alternatives=false`;
-    const r = await fetch(url);
+  async function reverse(coord) {
+    const u = new URL(REVERSE);
+    u.searchParams.set("lat", coord[1].toFixed(6));
+    u.searchParams.set("lon", coord[0].toFixed(6));
+    u.searchParams.set("lang", "de");
+    const r = await fetch(u);
+    if (!r.ok) throw new Error("reverse " + r.status);
+    const j = await r.json();
+    if (!j.features || !j.features.length) return null;
+    const p = placeFromFeature(j.features[0]);
+    p.coord = coord; // keep the exact pressed point
+    return p;
+  }
+
+  async function route(from, to, mode) {
+    mode = ROUTERS[mode] ? mode : "car";
+    const base = `${ROUTERS[mode]}${from[0]},${from[1]};${to[0]},${to[1]}?overview=full&geometries=geojson&steps=true&alternatives=false`;
+    let r = mode === "car" ? await fetch(base + "&annotations=maxspeed") : null;
+    if (!r || !r.ok) r = await fetch(base); // server without maxspeed support
     if (!r.ok) throw new Error("Routing fehlgeschlagen (" + r.status + ")");
     const j = await r.json();
     if (j.code !== "Ok" || !j.routes.length) throw new Error("Keine Route gefunden");
-    return prepare(j.routes[0]);
+    const out = prepare(j.routes[0]);
+    out.mode = mode;
+    return out;
+  }
+
+  // Speed limit per segment: >0 km/h, -1 = no limit, 0 = unknown
+  function parseMaxspeeds(rt) {
+    const out = [];
+    for (const leg of rt.legs) {
+      const ms = leg.annotation && leg.annotation.maxspeed;
+      if (!ms) return null;
+      for (const m of ms) {
+        if (m.none) out.push(-1);
+        else if (m.speed) out.push(Math.round(m.unit === "mph" ? m.speed * 1.609 : m.speed));
+        else out.push(0);
+      }
+    }
+    return out;
+  }
+
+  // German motorway ids touched by the route ("A 7" -> "A7")
+  function motorwayIds(steps) {
+    const ids = new Set();
+    for (const s of steps) {
+      for (const t of [s.ref, s.name]) {
+        if (!t) continue;
+        for (const m of String(t).matchAll(/\bA\s?(\d{1,3})\b/g)) ids.add("A" + m[1]);
+      }
+    }
+    return [...ids];
+  }
+
+  // Geometry-only route (used in car mode, where Kotlin owns the steps)
+  function geomRoute(coords, maxspeeds, refs) {
+    const cum = [0];
+    for (let i = 1; i < coords.length; i++) cum.push(cum[i - 1] + haversine(coords[i - 1], coords[i]));
+    return { coords, cum, steps: [], total: cum[cum.length - 1], maxspeeds: maxspeeds || null, refs: refs || [] };
   }
 
   function prepare(rt) {
@@ -134,7 +195,12 @@
         steps.push(st);
       }
     }
-    return { coords, cum, steps, distance: rt.distance, duration: rt.duration, total: cum[cum.length - 1] };
+    const maxspeeds = parseMaxspeeds(rt);
+    return {
+      coords, cum, steps, distance: rt.distance, duration: rt.duration, total: cum[cum.length - 1],
+      maxspeeds: maxspeeds && maxspeeds.length === coords.length - 1 ? maxspeeds : null,
+      refs: motorwayIds(steps),
+    };
   }
 
   // ---------- progress ----------
@@ -152,6 +218,11 @@
       this.seg = bi;
       const along = cum[bi] + (cum[bi + 1] - cum[bi]) * best.t;
       this.off = best.dist > 50 ? this.off + 1 : 0;
+      const remainingM = Math.max(0, this.r.total - along);
+      const ms = this.r.maxspeeds ? this.r.maxspeeds[bi] : 0;
+      const base = { seg: bi, along, maxspeed: best.dist < 60 ? ms : 0, remaining: remainingM,
+        offRoute: this.off >= 3, arrived: remainingM < 25, snapped: best.point };
+      if (!steps.length) return base;
       let k = steps.findIndex((s) => s.at > along + 8);
       if (k < 0) k = steps.length - 1;
       const next = steps[k];
@@ -165,13 +236,26 @@
         tRem += prev.duration * Math.min(1, (next.at - along) / segLen);
       }
       for (let i = k; i < steps.length; i++) tRem += steps[i].duration;
-      return {
+      return Object.assign(base, {
         step: next, stepIndex: k, after, distToStep: Math.max(0, next.at - along),
-        remaining, timeRemaining: tRem, offRoute: this.off >= 3, snapped: best.point,
-        arrived: remaining < 25,
-      };
+        remaining, timeRemaining: tRem,
+      });
     }
   }
 
-  window.TopoNav = { geocode, route, Tracker, fmtDist, fmtDur, fmtClock, haversine };
+  // Nearest vertex index and distance of a point to a route (for traffic events)
+  function nearestOnRoute(r, p) {
+    const c = r.coords;
+    let bi = 0, bd = Infinity, bt = 0;
+    for (let i = 0; i < c.length - 1; i++) {
+      // cheap reject before the exact projection
+      if (Math.abs(c[i][1] - p[1]) > 0.05 && Math.abs(c[i + 1][1] - p[1]) > 0.05) continue;
+      const pr = projectOnSegment(p, c[i], c[i + 1]);
+      if (pr.dist < bd) { bd = pr.dist; bi = i; bt = pr.t; }
+    }
+    if (bd === Infinity) return { index: 0, dist: Infinity, along: 0 };
+    return { index: bi, dist: bd, along: r.cum[bi] + (r.cum[bi + 1] - r.cum[bi]) * bt };
+  }
+
+  window.TopoNav = { geocode, reverse, route, geomRoute, nearestOnRoute, Tracker, fmtDist, fmtDur, fmtClock, haversine };
 })();

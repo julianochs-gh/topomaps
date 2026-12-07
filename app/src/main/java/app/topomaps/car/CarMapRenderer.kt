@@ -54,6 +54,8 @@ class CarMapRenderer(
     /** Called whenever the web map (re)loaded and needs its state (route etc.) again. */
     var onMapReady: (() -> Unit)? = null
     var onThemeChanged: (() -> Unit)? = null
+    var onPlaces: ((String) -> Unit)? = null
+    var onTrafficAhead: ((String) -> Unit)? = null
 
     /** Accent colour chosen in the app settings (ARGB), reported by the web map. */
     var accent: Int = 0xFF46D6C4.toInt()
@@ -157,7 +159,15 @@ class CarMapRenderer(
         js(String.format(Locale.US, "topo.setLocation(%.6f,%.6f,%s,%s,%s)", p.lon, p.lat, b, s, a))
     }
 
-    fun setRoute(coordsJson: String) = js("topo.setRoute($coordsJson)")
+    fun setRoute(r: app.topomaps.nav.Route) =
+        js("topo.setRoute(${r.coordsJson()},${r.maxspeedsJson()},${r.refsJson()})")
+
+    fun addHistory(p: app.topomaps.nav.Place) = js(
+        String.format(
+            Locale.US, "topo.addHistory(%s,%s,%.6f,%.6f)",
+            org.json.JSONObject.quote(p.name), org.json.JSONObject.quote(p.sub), p.coord.lon, p.coord.lat,
+        )
+    )
     fun clearRoute() = js("topo.clearRoute()")
     fun fitRoute() { setFollowLocal(false); js("topo.fitRoute()") }
     fun setNavigating(on: Boolean) { setFollowLocal(true); js("topo.setNavigating($on)") }
@@ -203,6 +213,7 @@ class CarMapRenderer(
     private fun createWebView(ctx: Context): WebView {
         val loader = WebViewAssetLoader.Builder()
             .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(ctx))
+            .addPathHandler("/proxy/autobahn/", app.topomaps.nav.AutobahnProxy())
             .build()
         return WebView(ctx).apply {
             setBackgroundColor(0xFF0B0F12.toInt())
@@ -241,6 +252,16 @@ class CarMapRenderer(
                 } catch (_: IllegalArgumentException) {
                 }
             }
+        }
+
+        @JavascriptInterface
+        fun onPlaces(json: String) {
+            main.post { this@CarMapRenderer.onPlaces?.invoke(json) }
+        }
+
+        @JavascriptInterface
+        fun onTrafficAhead(text: String) {
+            main.post { this@CarMapRenderer.onTrafficAhead?.invoke(text) }
         }
 
         @JavascriptInterface
