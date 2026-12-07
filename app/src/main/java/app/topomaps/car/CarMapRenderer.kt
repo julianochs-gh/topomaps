@@ -53,6 +53,19 @@ class CarMapRenderer(
     var onFollowChanged: ((Boolean) -> Unit)? = null
     /** Called whenever the web map (re)loaded and needs its state (route etc.) again. */
     var onMapReady: (() -> Unit)? = null
+    var onThemeChanged: (() -> Unit)? = null
+
+    /** Accent colour chosen in the app settings (ARGB), reported by the web map. */
+    var accent: Int = 0xFF46D6C4.toInt()
+        private set
+
+    /** Dark, accent-tinted colour for the guidance card (white text stays readable). */
+    fun bannerColor(): Int {
+        val bg = 0x0B0F12
+        fun ch(c: Int, shift: Int) = (c shr shift) and 0xFF
+        fun blend(shift: Int) = (ch(accent, shift) * 0.42 + ch(bg, shift) * 0.58).toInt()
+        return (0xFF shl 24) or (blend(16) shl 16) or (blend(8) shl 8) or blend(0)
+    }
 
     init {
         lifecycle.addObserver(this)
@@ -151,6 +164,7 @@ class CarMapRenderer(
     fun recenter() { setFollowLocal(true); js("topo.recenter()") }
     fun zoom(delta: Float) = js("topo.zoomBy(${f(delta)},-1,-1)")
     fun toggle3d() = js("topo.toggle3d()")
+    fun setSystemDark(dark: Boolean) = js("topo.setSystemDark($dark)")
 
     // ---------------- internals ----------------
 
@@ -213,7 +227,19 @@ class CarMapRenderer(
                 val wv = webView ?: return@post
                 pending.forEach { wv.evaluateJavascript(it, null) }
                 pending.clear()
+                wv.evaluateJavascript("topo.setSystemDark(${car.isDarkMode})", null)
                 this@CarMapRenderer.onMapReady?.invoke()
+            }
+        }
+
+        @JavascriptInterface
+        fun onTheme(accentHex: String, dark: Boolean) {
+            main.post {
+                try {
+                    accent = android.graphics.Color.parseColor(accentHex)
+                    this@CarMapRenderer.onThemeChanged?.invoke()
+                } catch (_: IllegalArgumentException) {
+                }
             }
         }
 

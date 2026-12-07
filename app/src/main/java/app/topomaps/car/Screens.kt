@@ -32,7 +32,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private val TEAL = CarColor.createCustom(0xFF0F3B37.toInt(), 0xFF0F3B37.toInt())
 
 /** Base screen that re-renders when the navigation state changes. */
 abstract class NavScreen(car: CarContext, protected val nav: NavController) : Screen(car) {
@@ -49,16 +48,16 @@ abstract class NavScreen(car: CarContext, protected val nav: NavController) : Sc
         val b = ActionStrip.Builder()
             .addAction(Action.PAN)
             .addAction(
-                Action.Builder().setIcon(CarUi.icon(carContext, R.drawable.ic_zoom_in))
+                Action.Builder().setIcon(CarUi.buttonIcon(carContext, R.drawable.ic_zoom_in))
                     .setOnClickListener { nav.renderer.zoom(1f) }.build()
             )
             .addAction(
-                Action.Builder().setIcon(CarUi.icon(carContext, R.drawable.ic_zoom_out))
+                Action.Builder().setIcon(CarUi.buttonIcon(carContext, R.drawable.ic_zoom_out))
                     .setOnClickListener { nav.renderer.zoom(-1f) }.build()
             )
         if (!nav.renderer.follow) {
             b.addAction(
-                Action.Builder().setIcon(CarUi.icon(carContext, R.drawable.ic_recenter))
+                Action.Builder().setIcon(CarUi.buttonIcon(carContext, R.drawable.ic_recenter))
                     .setOnClickListener { nav.renderer.recenter() }.build()
             )
         }
@@ -71,7 +70,7 @@ class MapScreen(car: CarContext, nav: NavController) : NavScreen(car, nav) {
 
     override fun onGetTemplate(): Template {
         val b = NavigationTemplate.Builder()
-            .setBackgroundColor(TEAL)
+            .setBackgroundColor(nav.renderer.bannerColor().let { CarColor.createCustom(it, it) })
             .setMapActionStrip(mapActions())
             .setPanModeListener { }
 
@@ -84,7 +83,7 @@ class MapScreen(car: CarContext, nav: NavController) : NavScreen(car, nav) {
             )
         } else {
             strip.addAction(
-                Action.Builder().setIcon(CarUi.icon(carContext, R.drawable.ic_search))
+                Action.Builder().setIcon(CarUi.buttonIcon(carContext, R.drawable.ic_search))
                     .setOnClickListener { screenManager.push(SearchScreen(carContext, nav)) }.build()
             )
         }
@@ -210,7 +209,7 @@ class RoutePreviewScreen(car: CarContext, nav: NavController, private val place:
         )
         b.setNavigateAction(
             Action.Builder().setTitle("Los")
-                .setBackgroundColor(CarColor.createCustom(0xFF46D6C4.toInt(), 0xFF46D6C4.toInt()))
+                .setBackgroundColor(nav.renderer.accent.let { CarColor.createCustom(it, it) })
                 .setOnClickListener {
                     nav.start()
                     screenManager.popToRoot()

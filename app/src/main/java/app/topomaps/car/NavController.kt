@@ -52,6 +52,7 @@ class NavController(
             LocationHub.location.value?.let(::pushLocation)
         }
         renderer.onFollowChanged = { notifyListeners() }
+        renderer.onThemeChanged = { notifyListeners() }
         scope.launch {
             LocationHub.location.collect { l -> if (l != null) onLocation(l) }
         }

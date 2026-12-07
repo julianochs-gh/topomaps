@@ -2,6 +2,7 @@ package app.topomaps.car
 
 import android.Manifest
 import android.content.Intent
+import android.content.res.Configuration
 import androidx.car.app.CarAppService
 import androidx.car.app.CarToast
 import androidx.car.app.Screen
@@ -21,9 +22,14 @@ class TopoCarAppService : CarAppService() {
 
 class TopoSession : Session() {
     private var started = false
+    private var renderer: CarMapRenderer? = null
+
+    override fun onCarConfigurationChanged(newConfiguration: Configuration) {
+        renderer?.setSystemDark(carContext.isDarkMode)
+    }
 
     override fun onCreateScreen(intent: Intent): Screen {
-        val renderer = CarMapRenderer(carContext, lifecycle)
+        val renderer = CarMapRenderer(carContext, lifecycle).also { this.renderer = it }
         val nav = NavController(carContext, renderer, lifecycleScope)
 
         lifecycle.addObserver(object : DefaultLifecycleObserver {

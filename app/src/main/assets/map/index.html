@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="theme-color" content="#0b0f12">
 <title>TopoMaps</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.1/dist/maplibre-gl.css">
 <link rel="stylesheet" href="app.css">
 </head>
@@ -59,6 +60,14 @@
       <button id="set-close" class="btn ghost" type="button">Fertig</button>
     </div>
     <div class="set-body">
+      <div class="set-group">Farben</div>
+      <div class="set-row"><span>Modus</span>
+        <div class="seg" id="st-theme">
+          <button type="button" data-v="dark">Dunkel</button><button type="button" data-v="light">Hell</button><button type="button" data-v="auto">Auto</button>
+        </div>
+      </div>
+      <div class="set-row"><span>Akzentfarbe</span><div class="swatches" id="st-accent"></div></div>
+
       <div class="set-group">Höhenlinien</div>
       <label class="set-row"><span>Linienstärke</span><input type="range" id="st-contourWidth" min="0.4" max="3" step="0.1"><output></output></label>
       <label class="set-row"><span>Deckkraft</span><input type="range" id="st-contourOpacity" min="0.3" max="1.8" step="0.1"><output></output></label>
@@ -74,6 +83,8 @@
 
       <div class="set-group">3D</div>
       <label class="set-row"><span>3D beim Navigieren</span><input type="checkbox" id="st-nav3d" class="sw"></label>
+      <label class="set-row"><span>Neigung beim Navigieren</span><input type="range" id="st-navPitch" min="20" max="78" step="1"><output></output></label>
+      <label class="set-row"><span>Neigung beim Erkunden</span><input type="range" id="st-browsePitch" min="20" max="78" step="1"><output></output></label>
       <label class="set-row"><span>Geländeüberhöhung</span><input type="range" id="st-exaggeration" min="1" max="3" step="0.1"><output></output></label>
 
       <button id="set-reset" class="btn ghost wide" type="button">Auf Standard zurücksetzen</button>

@@ -12,20 +12,36 @@
   const bridge = window.TopoBridge || null; // Android JavascriptInterface (optional)
 
   let settings = S.loadSettings();
+  let carDark = null; // set by Android Auto (day/night), null = follow the system
+  const mqDark = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
+  function themeName() {
+    if (settings.theme === "light" || settings.theme === "dark") return settings.theme;
+    if (carDark !== null) return carDark ? "dark" : "light";
+    return mqDark && !mqDark.matches ? "light" : "dark";
+  }
+  function applyUiTheme() {
+    const P = S.palette(settings, themeName());
+    root.dataset.theme = P.theme;
+    root.style.setProperty("--accent", P.accent);
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute("content", P.bg);
+    if (bridge && bridge.onTheme) bridge.onTheme(P.accent, P.theme === "dark");
+  }
+  applyUiTheme();
 
   // ---------------- Map ----------------
   const map = new maplibregl.Map({
     container: "map",
-    style: S.buildStyle(settings),
+    style: S.buildStyle(settings, themeName()),
     center: [10.45, 51.16],
     zoom: 6,
-    maxPitch: 70,
+    maxPitch: 80,
     attributionControl: false,
     fadeDuration: 150,
   });
   map.addControl(new maplibregl.AttributionControl({ compact: true }), "top-right");
   map.on("styleimagemissing", (e) => {
-    if (e.id === "puck" && !map.hasImage("puck")) map.addImage("puck", S.puckImage(), { pixelRatio: 2 });
+    if (e.id === "puck" && !map.hasImage("puck")) map.addImage("puck", S.puckImage(S.palette(settings, themeName())), { pixelRatio: 2 });
   });
 
   const state = {
@@ -58,8 +74,8 @@
   }
 
   function targetPitch() {
-    if (state.navigating) return settings.nav3d ? 62 : 45;
-    return state.view3d ? 58 : 0;
+    if (state.navigating) return settings.nav3d ? settings.navPitch : 40;
+    return state.view3d ? settings.browsePitch : 0;
   }
 
   // ---------------- drawing ----------------
@@ -242,9 +258,11 @@
 
   // ---------------- Settings ----------------
   function applySettings(prev) {
-    if (state.styleReady) S.applySettings(map, settings, prev);
+    if (state.styleReady) S.applySettings(map, settings, prev, themeName());
+    applyUiTheme();
     applyTerrain();
     if (state.follow) camera(false);
+    else if (want3d()) map.easeTo({ pitch: targetPitch(), duration: 300 });
   }
 
   function setSetting(key, value) {
@@ -256,19 +274,22 @@
   }
 
   const fmt = (v) => (Math.round(v * 10) / 10).toFixed(1).replace(".", ",") + "×";
-  const RANGES = ["contourWidth", "contourOpacity", "roadWidth", "exaggeration"];
+  const RANGES = ["contourWidth", "contourOpacity", "roadWidth", "exaggeration", "navPitch", "browsePitch"];
+  const fmtOf = (k, v) => (k.endsWith("Pitch") ? Math.round(v) + "°" : fmt(v));
+  const SEGS = ["contourSpacing", "theme"];
 
   function syncSettingsUi() {
     for (const k of RANGES) {
       const el = $("st-" + k);
       el.value = settings[k];
-      el.nextElementSibling.textContent = fmt(settings[k]);
+      el.nextElementSibling.textContent = fmtOf(k, settings[k]);
     }
     $("st-contourLabels").checked = !!settings.contourLabels;
     $("st-nav3d").checked = !!settings.nav3d;
-    for (const b of $("st-contourSpacing").querySelectorAll("button")) {
-      b.classList.toggle("on", +b.dataset.v === +settings.contourSpacing);
+    for (const k of SEGS) {
+      for (const b of $("st-" + k).querySelectorAll("button")) b.classList.toggle("on", b.dataset.v === String(settings[k]));
     }
+    for (const b of $("st-accent").querySelectorAll("button")) b.classList.toggle("on", b.dataset.v === settings.accent);
   }
 
   function initSettingsUi() {
@@ -280,6 +301,23 @@
     $("st-contourSpacing").addEventListener("click", (e) => {
       const btn = e.target.closest("button");
       if (btn) setSetting("contourSpacing", +btn.dataset.v);
+    });
+    $("st-theme").addEventListener("click", (e) => {
+      const btn = e.target.closest("button");
+      if (btn) setSetting("theme", btn.dataset.v);
+    });
+    const acc = $("st-accent");
+    for (const key in S.ACCENTS) {
+      const b = document.createElement("button");
+      b.type = "button"; b.dataset.v = key; b.title = S.ACCENTS[key].name;
+      b.setAttribute("aria-label", S.ACCENTS[key].name);
+      b.style.setProperty("--sw-d", S.ACCENTS[key].dark);
+      b.style.setProperty("--sw-l", S.ACCENTS[key].light);
+      acc.appendChild(b);
+    }
+    acc.addEventListener("click", (e) => {
+      const btn = e.target.closest("button");
+      if (btn) setSetting("accent", btn.dataset.v);
     });
     $("set-reset").addEventListener("click", () => {
       const prev = settings;
@@ -299,6 +337,10 @@
       $("bottom").hidden = false;
     });
     syncSettingsUi();
+  }
+
+  if (mqDark && mqDark.addEventListener) {
+    mqDark.addEventListener("change", () => { if (settings.theme === "auto") applySettings(settings); });
   }
 
   // Settings changed in another WebView (phone ↔ car)
@@ -342,6 +384,10 @@
     setNavigating(on) { setNavMode(!!on); setFollow(true); },
     fitRoute() { fitRoute(); },
     recenter() { setFollow(true); },
+    setSystemDark(dark) {
+      carDark = !!dark;
+      if (settings.theme === "auto") applySettings(settings);
+    },
     toggle3d() {
       if (state.navigating) { setSetting("nav3d", !settings.nav3d); return; }
       state.view3d = !state.view3d;

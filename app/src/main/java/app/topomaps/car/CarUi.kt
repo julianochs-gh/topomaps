@@ -1,6 +1,7 @@
 package app.topomaps.car
 
 import androidx.car.app.CarContext
+import androidx.car.app.model.CarColor
 import androidx.car.app.model.CarIcon
 import androidx.car.app.model.DateTimeWithZone
 import androidx.car.app.model.Distance
@@ -15,8 +16,13 @@ import kotlin.math.roundToInt
 
 object CarUi {
 
+    /** Maneuver icon: drawn white on our own guidance card. */
     fun icon(ctx: CarContext, res: Int): CarIcon =
         CarIcon.Builder(IconCompat.createWithResource(ctx, res)).build()
+
+    /** Button icon: tinted by the host so it reads in day and night mode. */
+    fun buttonIcon(ctx: CarContext, res: Int): CarIcon =
+        CarIcon.Builder(IconCompat.createWithResource(ctx, res)).setTint(CarColor.DEFAULT).build()
 
     fun distance(m: Double): Distance = when {
         m >= 10_000 -> Distance.create((m / 1000).roundToInt().toDouble(), Distance.UNIT_KILOMETERS)
