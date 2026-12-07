@@ -9,10 +9,12 @@
   // In the Android app the query goes through a native proxy that sends a proper
   // User-Agent, tries several mirrors and caches results on the device.
   const IN_APP = location.host === "appassets.androidplatform.net";
+  // overpass-api.de is the reliable one (slow under load); mirrors as fallback
   const ENDPOINTS = [
     "https://overpass-api.de/api/interpreter",
-    "https://overpass.private.coffee/api/interpreter",
-    "https://overpass.kumi.systems/api/interpreter",
+    "https://overpass-api.de/api/interpreter",
+    "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
+    "https://overpass-api.de/api/interpreter",
   ];
   const b64url = (str) => btoa(unescape(encodeURIComponent(str))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 
@@ -107,8 +109,9 @@
   }
 
   class Manager {
-    constructor(map) {
+    constructor(map, onStatus) {
       this.map = map;
+      this.onStatus = onStatus || (() => {});
       this.enabled = { hiking: false, mtb: false, whitewater: false };
       this.cache = new Map();   // tile key -> { kind: features[] }
       this.pending = new Set();
@@ -137,6 +140,8 @@
       const c = m.getCenter(), cx = lon2x(c.lng, z), cy = lat2y(c.lat, z);
       tiles.sort((a, b) => Math.hypot(a[0] - cx, a[1] - cy) - Math.hypot(b[0] - cx, b[1] - cy));
       const todo = tiles.filter(([x, y]) => !this.cache.has(`${x}/${y}`) && !this.pending.has(`${x}/${y}`)).slice(0, 4);
+      if (todo.length) this.onStatus("Wege werden geladen …");
+      let failed = 0;
       for (const [x, y] of todo) {
         const key = `${x}/${y}`;
         this.pending.add(key);
@@ -159,12 +164,14 @@
           this.cache.set(key, out);
           if (this.cache.size > 60) this.cache.delete(this.cache.keys().next().value);
         } catch (e) {
+          failed++;
           console.warn("trails", e.message || e);
         } finally {
           this.pending.delete(key);
         }
         this.render();
       }
+      if (todo.length && failed === todo.length) this.onStatus("Wege-Server ausgelastet, später erneut");
     }
     render() {
       for (const kind in KINDS) {

@@ -18,11 +18,13 @@ import java.security.MessageDigest
  */
 class OverpassProxy(context: Context) : WebViewAssetLoader.PathHandler {
     private val cacheDir = File(context.cacheDir, "overpass").apply { mkdirs() }
+    // overpass-api.de answers reliably but is often busy (502/504): try it again after a pause
     private val mirrors = listOf(
         "https://overpass-api.de/api/interpreter",
-        "https://overpass.private.coffee/api/interpreter",
+        "https://overpass-api.de/api/interpreter",
         "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
-        "https://overpass.kumi.systems/api/interpreter",
+        "https://overpass-api.de/api/interpreter",
+        "https://overpass.private.coffee/api/interpreter",
     )
 
     override fun handle(path: String): WebResourceResponse? {
@@ -38,13 +40,14 @@ class OverpassProxy(context: Context) : WebViewAssetLoader.PathHandler {
         if (file.exists() && System.currentTimeMillis() - file.lastModified() < WEEK) {
             return ok(file.readBytes())
         }
-        for (mirror in mirrors) {
+        for ((i, mirror) in mirrors.withIndex()) {
+            if (i > 0) Thread.sleep(2_500L * i)
             try {
                 val c = URL(mirror).openConnection() as HttpURLConnection
                 c.requestMethod = "POST"
                 c.doOutput = true
                 c.connectTimeout = 10_000
-                c.readTimeout = 60_000
+                c.readTimeout = 90_000
                 c.setRequestProperty("User-Agent", "TopoMaps-Android/0.2 (+https://github.com/julianochs-gh/topomaps)")
                 c.setRequestProperty("Accept", "application/json")
                 c.setRequestProperty("Content-Type", "application/x-www-form-urlencoded")

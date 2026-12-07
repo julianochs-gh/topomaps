@@ -184,7 +184,7 @@
   map.on("load", () => {
     state.styleReady = true;
     try {
-      overlays.trails = new TopoTrails.Manager(map);
+      overlays.trails = new TopoTrails.Manager(map, (msg) => { if (!CAR) toast(msg); });
       applyOverlays();
     } catch (e) { console.error("overlays", e); }
     S.applySettings(map, settings, null, themeName());
