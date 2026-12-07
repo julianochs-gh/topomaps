@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0b0f12">
+<title>TopoMaps</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.1/dist/maplibre-gl.css">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="map"></div>
+
+<!-- Phone UI (hidden in car mode) -->
+<div id="ui">
+  <form id="searchbar" autocomplete="off">
+    <input id="q" type="search" placeholder="Ziel suchen" enterkeyhint="search">
+    <button id="clear" type="button" aria-label="Leeren" hidden>&times;</button>
+  </form>
+  <ul id="results" hidden></ul>
+
+  <div id="banner" hidden>
+    <svg id="b-icon" viewBox="0 0 48 48"><use href="#m-straight"/></svg>
+    <div class="b-text">
+      <div id="b-dist">–</div>
+      <div id="b-instr">–</div>
+    </div>
+  </div>
+
+  <div id="fabs">
+    <button id="recenter" class="fab" aria-label="Zentrieren" hidden>
+      <svg viewBox="0 0 24 24"><path d="M12 2l7 19-7-4-7 4z"/></svg>
+    </button>
+  </div>
+
+  <div id="sheet" hidden>
+    <div id="s-main">
+      <div id="s-title">–</div>
+      <div id="s-sub">–</div>
+    </div>
+    <div id="s-actions">
+      <button id="s-cancel" class="btn ghost">Abbrechen</button>
+      <button id="s-go" class="btn primary">Start</button>
+    </div>
+  </div>
+  <div id="toast" hidden></div>
+</div>
+
+<!-- Maneuver icons -->
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <symbol id="m-straight" viewBox="0 0 48 48"><path fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" d="M24 42V8M14 18l10-10 10 10"/></symbol>
+    <symbol id="m-left" viewBox="0 0 48 48"><path fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" d="M32 42V24a6 6 0 00-6-6H10M18 10l-8 8 8 8"/></symbol>
+    <symbol id="m-right" viewBox="0 0 48 48"><path fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" d="M16 42V24a6 6 0 016-6h16M30 10l8 8-8 8"/></symbol>
+    <symbol id="m-slight-left" viewBox="0 0 48 48"><path fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" d="M30 42V28L14 12M14 26V12h14"/></symbol>
+    <symbol id="m-slight-right" viewBox="0 0 48 48"><path fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" d="M18 42V28L34 12M34 26V12H20"/></symbol>
+    <symbol id="m-sharp-left" viewBox="0 0 48 48"><path fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" d="M32 42V12L12 32M12 18v14h14"/></symbol>
+    <symbol id="m-sharp-right" viewBox="0 0 48 48"><path fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" d="M16 42V12l20 20M36 18v14H22"/></symbol>
+    <symbol id="m-uturn" viewBox="0 0 48 48"><path fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" d="M32 42V18a8 8 0 00-16 0v24M8 34l8 8 8-8"/></symbol>
+    <symbol id="m-roundabout" viewBox="0 0 48 48"><path fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" d="M24 42V29M24 15V5M17 11l7-7 7 7M31 22a7 7 0 11-14 0 7 7 0 0114 0"/></symbol>
+    <symbol id="m-arrive" viewBox="0 0 48 48"><path fill="currentColor" fill-rule="evenodd" d="M24 4a13 13 0 0113 13c0 10-13 27-13 27S11 27 11 17A13 13 0 0124 4zm0 8a5 5 0 100 10 5 5 0 000-10z"/></symbol>
+  </defs>
+</svg>
+
+<script src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.1/dist/maplibre-gl.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/maplibre-contour@0.2.0/dist/index.min.js"></script>
+<script src="nav.js"></script>
+<script src="style.js"></script>
+<script src="map.js"></script>
+</body>
+</html>

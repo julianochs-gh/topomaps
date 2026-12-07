@@ -1,0 +1,241 @@
+package app.topomaps.car
+
+import android.annotation.SuppressLint
+import android.app.Presentation
+import android.content.Context
+import android.graphics.Rect
+import android.hardware.display.DisplayManager
+import android.hardware.display.VirtualDisplay
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
+import android.webkit.JavascriptInterface
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.car.app.AppManager
+import androidx.car.app.CarContext
+import androidx.car.app.SurfaceCallback
+import androidx.car.app.SurfaceContainer
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.webkit.WebViewAssetLoader
+import app.topomaps.nav.LngLat
+import java.util.Locale
+import kotlin.math.ln
+
+/**
+ * Renders the shared web map (assets/map) onto the Android Auto surface by hosting a
+ * WebView in a Presentation on a VirtualDisplay that draws into the car's Surface.
+ */
+class CarMapRenderer(
+    private val car: CarContext,
+    lifecycle: Lifecycle,
+) : SurfaceCallback, DefaultLifecycleObserver {
+
+    private var display: VirtualDisplay? = null
+    private var presentation: Presentation? = null
+    private var webView: WebView? = null
+    private var ready = false
+    private val pending = ArrayList<String>()
+    private val main = Handler(Looper.getMainLooper())
+
+    private var width = 0
+    private var height = 0
+    private var dpi = 0
+    private var density = 1f
+    private var visible: Rect? = null
+
+    var follow = true
+        private set
+    var onFollowChanged: ((Boolean) -> Unit)? = null
+    /** Called whenever the web map (re)loaded and needs its state (route etc.) again. */
+    var onMapReady: (() -> Unit)? = null
+
+    init {
+        lifecycle.addObserver(this)
+    }
+
+    override fun onCreate(owner: LifecycleOwner) {
+        car.getCarService(AppManager::class.java).setSurfaceCallback(this)
+    }
+
+    override fun onDestroy(owner: LifecycleOwner) {
+        release()
+    }
+
+    // ---------------- SurfaceCallback ----------------
+
+    override fun onSurfaceAvailable(container: SurfaceContainer) {
+        val surface = container.surface ?: return
+        val sameGeometry = display != null && container.width == width &&
+            container.height == height && container.dpi == dpi
+        width = container.width
+        height = container.height
+        dpi = container.dpi
+        density = dpi / 160f
+        if (sameGeometry) {
+            display?.surface = surface
+            return
+        }
+        release()
+        val dm = car.getSystemService(DisplayManager::class.java)
+        val vd = dm.createVirtualDisplay(
+            "TopoMaps", width, height, dpi, surface,
+            DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY,
+        )
+        display = vd
+        val p = Presentation(car, vd.display)
+        val wv = createWebView(p.context)
+        p.setContentView(wv)
+        try {
+            p.show()
+        } catch (e: Exception) {
+            Log.e(TAG, "Presentation failed", e)
+            return
+        }
+        presentation = p
+        webView = wv
+    }
+
+    override fun onSurfaceDestroyed(container: SurfaceContainer) {
+        // Keep the WebView alive; just detach the surface so the map survives template changes.
+        display?.surface = null
+    }
+
+    override fun onVisibleAreaChanged(visibleArea: Rect) {
+        visible = Rect(visibleArea)
+        pushPadding()
+    }
+
+    override fun onStableAreaChanged(stableArea: Rect) {
+        if (visible == null) {
+            visible = Rect(stableArea)
+            pushPadding()
+        }
+    }
+
+    override fun onScroll(distanceX: Float, distanceY: Float) {
+        setFollowLocal(false)
+        js("topo.panBy(${f(distanceX / density)},${f(distanceY / density)})")
+    }
+
+    override fun onFling(velocityX: Float, velocityY: Float) {
+        setFollowLocal(false)
+        js("topo.fling(${f(-velocityX / density)},${f(-velocityY / density)})")
+    }
+
+    override fun onScale(focusX: Float, focusY: Float, scaleFactor: Float) {
+        if (scaleFactor <= 0f) return
+        val delta = ln(scaleFactor.toDouble()) / ln(2.0)
+        val x = if (focusX < 0) -1f else focusX / density
+        val y = if (focusY < 0) -1f else focusY / density
+        js("topo.zoomBy(${f(delta.toFloat())},${f(x)},${f(y)})")
+    }
+
+    // ---------------- Map API ----------------
+
+    fun setLocation(p: LngLat, bearing: Float?, speed: Float?, accuracy: Float?) {
+        val b = bearing?.let { f(it) } ?: "null"
+        val s = speed?.let { f(it) } ?: "null"
+        val a = accuracy?.let { f(it) } ?: "0"
+        js(String.format(Locale.US, "topo.setLocation(%.6f,%.6f,%s,%s,%s)", p.lon, p.lat, b, s, a))
+    }
+
+    fun setRoute(coordsJson: String) = js("topo.setRoute($coordsJson)")
+    fun clearRoute() = js("topo.clearRoute()")
+    fun fitRoute() { setFollowLocal(false); js("topo.fitRoute()") }
+    fun setNavigating(on: Boolean) { setFollowLocal(true); js("topo.setNavigating($on)") }
+    fun recenter() { setFollowLocal(true); js("topo.recenter()") }
+    fun zoom(delta: Float) = js("topo.zoomBy(${f(delta)},-1,-1)")
+
+    // ---------------- internals ----------------
+
+    private fun setFollowLocal(v: Boolean) {
+        if (follow != v) {
+            follow = v
+            onFollowChanged?.invoke(v)
+        }
+    }
+
+    private fun pushPadding() {
+        val v = visible ?: return
+        if (width == 0) return
+        val top = v.top / density
+        val left = v.left / density
+        val right = (width - v.right) / density
+        val bottom = (height - v.bottom) / density
+        js("topo.setPadding(${f(top)},${f(right)},${f(bottom)},${f(left)})")
+    }
+
+    private fun f(v: Float) = String.format(Locale.US, "%.3f", v)
+
+    private fun js(code: String) {
+        main.post {
+            val wv = webView
+            if (wv == null || !ready) {
+                if (pending.size > 50) pending.removeAt(0)
+                pending += code
+            } else {
+                wv.evaluateJavascript(code, null)
+            }
+        }
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun createWebView(ctx: Context): WebView {
+        val loader = WebViewAssetLoader.Builder()
+            .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(ctx))
+            .build()
+        return WebView(ctx).apply {
+            setBackgroundColor(0xFF0B0F12.toInt())
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            webViewClient = object : WebViewClient() {
+                override fun shouldInterceptRequest(
+                    view: WebView, request: WebResourceRequest,
+                ): WebResourceResponse? = loader.shouldInterceptRequest(request.url)
+            }
+            addJavascriptInterface(Bridge(), "TopoBridge")
+            loadUrl("https://appassets.androidplatform.net/assets/map/index.html?mode=car")
+        }
+    }
+
+    private inner class Bridge {
+        @JavascriptInterface
+        fun onMapReady() {
+            main.post {
+                ready = true
+                pushPadding()
+                val wv = webView ?: return@post
+                pending.forEach { wv.evaluateJavascript(it, null) }
+                pending.clear()
+                this@CarMapRenderer.onMapReady?.invoke()
+            }
+        }
+
+        @JavascriptInterface
+        fun onFollowChanged(f: Boolean) {
+            main.post { setFollowLocal(f) }
+        }
+    }
+
+    private fun release() {
+        ready = false
+        webView?.let {
+            it.removeJavascriptInterface("TopoBridge")
+            it.destroy()
+        }
+        webView = null
+        presentation?.dismiss()
+        presentation = null
+        display?.release()
+        display = null
+    }
+
+    companion object {
+        private const val TAG = "CarMapRenderer"
+    }
+}

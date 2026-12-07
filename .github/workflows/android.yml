@@ -1,0 +1,64 @@
+name: Android APK
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      HAS_RELEASE_KEY: ${{ secrets.TOPO_KEYSTORE_BASE64 != '' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      # Keeps the same debug signing key between builds so updates install over the old app.
+      - name: Restore debug keystore
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: topomaps-debug-keystore-v1
+
+      - name: Release keystore (optional)
+        if: env.HAS_RELEASE_KEY == 'true'
+        run: |
+          echo "${{ secrets.TOPO_KEYSTORE_BASE64 }}" | base64 -d > "$RUNNER_TEMP/release.jks"
+          echo "TOPO_KEYSTORE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+
+      - name: Build APK
+        env:
+          TOPO_KEYSTORE_PASSWORD: ${{ secrets.TOPO_KEYSTORE_PASSWORD }}
+          TOPO_KEY_ALIAS: ${{ secrets.TOPO_KEY_ALIAS }}
+          TOPO_KEY_PASSWORD: ${{ secrets.TOPO_KEY_PASSWORD }}
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk TopoMaps.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TopoMaps-apk
+          path: TopoMaps.apk
+
+      - name: Publish as release "latest"
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest --yes --cleanup-tag || true
+          gh release create latest TopoMaps.apk \
+            --title "TopoMaps – neuester Build (#${{ github.run_number }})" \
+            --notes "Automatisch gebaut aus ${{ github.sha }}. APK auf dem Handy herunterladen und installieren." \
+            --latest

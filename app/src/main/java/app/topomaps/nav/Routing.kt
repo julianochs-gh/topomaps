@@ -1,0 +1,271 @@
+package app.topomaps.nav
+
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import java.util.Locale
+import kotlin.math.asin
+import kotlin.math.cos
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+data class LngLat(val lon: Double, val lat: Double)
+
+data class Place(val name: String, val sub: String, val coord: LngLat)
+
+data class RouteStep(
+    val type: String,
+    val modifier: String?,
+    val exit: Int?,
+    val name: String,
+    val duration: Double,
+    val at: Double,            // distance along route of the maneuver (m)
+    val coord: LngLat,
+) {
+    val text: String get() = Instructions.text(this)
+}
+
+class Route(
+    val coords: List<LngLat>,
+    val cum: DoubleArray,
+    val steps: List<RouteStep>,
+    val distance: Double,
+    val duration: Double,
+) {
+    val total: Double get() = cum.last()
+
+    fun coordsJson(): String = coords.joinToString(",", "[", "]") {
+        String.format(Locale.US, "[%.6f,%.6f]", it.lon, it.lat)
+    }
+}
+
+data class Progress(
+    val step: RouteStep,
+    val after: RouteStep?,
+    val distToStep: Double,
+    val remaining: Double,
+    val timeRemaining: Double,
+    val offRoute: Boolean,
+    val arrived: Boolean,
+)
+
+object Geo {
+    private const val R = 6371008.8
+    private fun rad(d: Double) = Math.toRadians(d)
+
+    fun dist(a: LngLat, b: LngLat): Double {
+        val dLat = rad(b.lat - a.lat)
+        val dLon = rad(b.lon - a.lon)
+        val h = sin(dLat / 2).let { it * it } +
+            cos(rad(a.lat)) * cos(rad(b.lat)) * sin(dLon / 2).let { it * it }
+        return 2 * R * asin(min(1.0, sqrt(h)))
+    }
+
+    /** returns Pair(t in 0..1, distance in m) */
+    fun project(p: LngLat, a: LngLat, b: LngLat): Pair<Double, Double> {
+        val k = cos(rad(p.lat))
+        val ax = a.lon * k; val ay = a.lat
+        val bx = b.lon * k; val by = b.lat
+        val px = p.lon * k; val py = p.lat
+        val dx = bx - ax; val dy = by - ay
+        val len2 = dx * dx + dy * dy
+        var t = if (len2 > 0) ((px - ax) * dx + (py - ay) * dy) / len2 else 0.0
+        t = t.coerceIn(0.0, 1.0)
+        val q = LngLat(a.lon + (b.lon - a.lon) * t, a.lat + (b.lat - a.lat) * t)
+        return t to dist(p, q)
+    }
+}
+
+object Http {
+    fun getJson(url: String): JSONObject {
+        val c = URL(url).openConnection() as HttpURLConnection
+        c.connectTimeout = 10_000
+        c.readTimeout = 15_000
+        c.setRequestProperty("User-Agent", "TopoMaps-Android/0.1 (github.com/julianochs-gh/topomaps)")
+        c.setRequestProperty("Accept", "application/json")
+        try {
+            val code = c.responseCode
+            if (code !in 200..299) throw RuntimeException("HTTP $code")
+            return JSONObject(c.inputStream.bufferedReader().use { it.readText() })
+        } finally {
+            c.disconnect()
+        }
+    }
+}
+
+object Geocoder {
+    private const val URL_BASE = "https://photon.komoot.io/api/"
+
+    fun search(q: String, near: LngLat?): List<Place> {
+        val sb = StringBuilder(URL_BASE)
+            .append("?q=").append(URLEncoder.encode(q, "UTF-8"))
+            .append("&limit=8&lang=de")
+        if (near != null) sb.append(String.format(Locale.US, "&lat=%.5f&lon=%.5f", near.lat, near.lon))
+        val feats = Http.getJson(sb.toString()).getJSONArray("features")
+        val out = ArrayList<Place>()
+        for (i in 0 until feats.length()) {
+            val f = feats.getJSONObject(i)
+            val p = f.getJSONObject("properties")
+            val c = f.getJSONObject("geometry").getJSONArray("coordinates")
+            val name = p.optString("name").ifEmpty { p.optString("street").ifEmpty { "Ort" } }
+            val street = p.optString("street").let { s ->
+                if (s.isEmpty()) "" else s + p.optString("housenumber").let { if (it.isEmpty()) "" else " $it" }
+            }
+            val city = listOf("city", "town", "village").map { p.optString(it) }.firstOrNull { it.isNotEmpty() } ?: ""
+            val sub = listOf(street, p.optString("postcode"), city, p.optString("country"))
+                .filter { it.isNotEmpty() && it != name }.distinct().joinToString(", ")
+            out += Place(name, sub, LngLat(c.getDouble(0), c.getDouble(1)))
+        }
+        return out
+    }
+}
+
+object Router {
+    private const val URL_BASE = "https://routing.openstreetmap.de/routed-car/route/v1/driving/"
+
+    fun route(from: LngLat, to: LngLat): Route {
+        val url = URL_BASE + String.format(
+            Locale.US, "%.6f,%.6f;%.6f,%.6f", from.lon, from.lat, to.lon, to.lat
+        ) + "?overview=full&geometries=geojson&steps=true&alternatives=false"
+        val j = Http.getJson(url)
+        if (j.optString("code") != "Ok") throw RuntimeException("Keine Route gefunden")
+        val routes = j.getJSONArray("routes")
+        if (routes.length() == 0) throw RuntimeException("Keine Route gefunden")
+        val rt = routes.getJSONObject(0)
+
+        val ca = rt.getJSONObject("geometry").getJSONArray("coordinates")
+        val coords = ArrayList<LngLat>(ca.length())
+        for (i in 0 until ca.length()) {
+            val p = ca.getJSONArray(i)
+            coords += LngLat(p.getDouble(0), p.getDouble(1))
+        }
+        val cum = DoubleArray(coords.size)
+        for (i in 1 until coords.size) cum[i] = cum[i - 1] + Geo.dist(coords[i - 1], coords[i])
+
+        val steps = ArrayList<RouteStep>()
+        var searchFrom = 0
+        val legs = rt.getJSONArray("legs")
+        for (l in 0 until legs.length()) {
+            val sa = legs.getJSONObject(l).getJSONArray("steps")
+            for (s in 0 until sa.length()) {
+                val st = sa.getJSONObject(s)
+                val m = st.getJSONObject("maneuver")
+                val loc = m.getJSONArray("location").let { LngLat(it.getDouble(0), it.getDouble(1)) }
+                var best = searchFrom
+                var bd = Double.MAX_VALUE
+                for (i in searchFrom until coords.size) {
+                    val d = Geo.dist(loc, coords[i])
+                    if (d < bd) { bd = d; best = i }
+                    if (bd < 1 && i > best + 3) break
+                }
+                searchFrom = best
+                val name = st.optString("name").ifEmpty { st.optString("ref") }
+                steps += RouteStep(
+                    type = m.optString("type"),
+                    modifier = m.optString("modifier").ifEmpty { null },
+                    exit = if (m.has("exit")) m.optInt("exit") else null,
+                    name = name,
+                    duration = st.optDouble("duration", 0.0),
+                    at = cum[best],
+                    coord = loc,
+                )
+            }
+        }
+        return Route(coords, cum, steps, rt.getDouble("distance"), rt.getDouble("duration"))
+    }
+}
+
+class Tracker(private val r: Route) {
+    private var seg = 0
+    private var off = 0
+
+    fun update(p: LngLat): Progress? {
+        val c = r.coords
+        if (c.size < 2) return null
+        val lo = max(0, seg - 5)
+        val hi = min(c.size - 1, seg + 400)
+        var bestT = 0.0
+        var bestD = Double.MAX_VALUE
+        var bi = seg
+        for (i in lo until hi) {
+            val (t, d) = Geo.project(p, c[i], c[i + 1])
+            if (d < bestD) { bestD = d; bestT = t; bi = i }
+        }
+        if (bestD == Double.MAX_VALUE) return null
+        seg = bi
+        val along = r.cum[bi] + (r.cum[bi + 1] - r.cum[bi]) * bestT
+        off = if (bestD > 50) off + 1 else 0
+
+        val steps = r.steps
+        var k = steps.indexOfFirst { it.at > along + 8 }
+        if (k < 0) k = steps.size - 1
+        val next = steps[k]
+        val remaining = max(0.0, r.total - along)
+        var tRem = 0.0
+        if (k > 0) {
+            val prev = steps[k - 1]
+            val segLen = max(1.0, next.at - prev.at)
+            tRem += prev.duration * min(1.0, (next.at - along) / segLen)
+        }
+        for (i in k until steps.size) tRem += steps[i].duration
+        return Progress(
+            step = next,
+            after = steps.getOrNull(k + 1),
+            distToStep = max(0.0, next.at - along),
+            remaining = remaining,
+            timeRemaining = tRem,
+            offRoute = off >= 3,
+            arrived = remaining < 25,
+        )
+    }
+}
+
+object Instructions {
+    private val MOD = mapOf(
+        "left" to "links", "right" to "rechts", "slight left" to "leicht links",
+        "slight right" to "leicht rechts", "sharp left" to "scharf links",
+        "sharp right" to "scharf rechts", "straight" to "geradeaus", "uturn" to "wenden",
+    )
+
+    private fun cap(s: String) = s.replaceFirstChar { it.uppercase() }
+
+    fun text(s: RouteStep): String {
+        val onto = if (s.name.isNotEmpty()) " auf ${s.name}" else ""
+        val dir = MOD[s.modifier] ?: ""
+        return when (s.type) {
+            "depart" -> if (s.name.isNotEmpty()) "Losfahren auf ${s.name}" else "Losfahren"
+            "arrive" -> "Ziel erreicht"
+            "roundabout", "rotary", "roundabout turn" ->
+                if (s.exit != null) "Im Kreisverkehr ${s.exit}. Ausfahrt nehmen$onto" else "In den Kreisverkehr$onto"
+            "exit roundabout", "exit rotary" -> "Kreisverkehr verlassen$onto"
+            "merge" -> "Einfädeln$onto"
+            "on ramp" -> "Auffahrt ${if (dir.isNotEmpty()) "$dir " else ""}nehmen$onto"
+            "off ramp" -> "Ausfahrt ${if (dir.isNotEmpty()) "$dir " else ""}nehmen$onto"
+            "fork" -> "An der Gabelung ${dir.ifEmpty { "weiter" }} halten$onto"
+            "end of road" -> "Am Straßenende $dir abbiegen$onto"
+            "continue", "new name" ->
+                if (s.modifier != null && s.modifier != "straight") "${cap(dir)} halten$onto" else "Weiter$onto"
+            else -> when (s.modifier) {
+                "uturn" -> "Wenden$onto"
+                "straight", null -> "Geradeaus$onto"
+                else -> "${cap(dir)} abbiegen$onto"
+            }
+        }
+    }
+
+    fun formatDistance(m: Double): String = when {
+        m >= 10_000 -> "${(m / 1000).roundToInt()} km"
+        m >= 1000 -> String.format(Locale.GERMANY, "%.1f km", m / 1000)
+        m >= 100 -> "${(m / 50).roundToInt() * 50} m"
+        else -> "${max(0, (m / 10).roundToInt() * 10)} m"
+    }
+
+    fun formatDuration(s: Double): String {
+        val min = (s / 60).roundToInt()
+        return if (min < 60) "$min min" else "${min / 60} h ${"%02d".format(min % 60)} min"
+    }
+}
