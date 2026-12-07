@@ -54,7 +54,10 @@ jobs:
           AAPT2=$(ls $ANDROID_HOME/build-tools/*/aapt2 | tail -1)
           $AAPT2 dump xmltree --file AndroidManifest.xml TopoMaps.apk > manifest.txt
           grep -nE "package=|versionCode|minSdk|targetSdk|service|CarAppService|category|car\.application|minCarApiLevel|NAVIGATION|ACCESS_SURFACE|exported" manifest.txt | head -60
-          $AAPT2 dump xmltree --file res/xml/automotive_app_desc.xml TopoMaps.apk || echo "automotive_app_desc.xml not found under that name"
+          DESC=$($AAPT2 dump resources TopoMaps.apk | grep -A3 "xml/automotive_app_desc" | grep -oE "res/[^ ]+\.xml" | head -1)
+          echo "automotive_app_desc file: $DESC"
+          $AAPT2 dump xmltree --file "$DESC" TopoMaps.apk || true
+          grep -nB2 -A6 "com.google.android.gms.car.application" manifest.txt | head -20
           $AAPT2 dump resources TopoMaps.apk | grep -i automotive || true
       - uses: actions/upload-artifact@v4
         with:
