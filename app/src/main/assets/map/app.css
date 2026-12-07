@@ -147,17 +147,19 @@ html.car #speed { transform-origin: left bottom; transform: scale(1.15); }
 html.nav #toast { top: calc(120px + var(--safe-top)); }
 
 /* ---------- settings sheet ---------- */
-#settings { position: absolute; left: 0; right: 0; bottom: 0; max-height: 78vh; overflow-y: auto;
+#settings { position: absolute; left: 0; right: 0; bottom: 0; height: 78vh; display: flex; flex-direction: column; overflow: hidden;
   background: var(--panel-solid); border-top: 1px solid var(--line); border-radius: 22px 22px 0 0;
-  padding: 8px 20px calc(20px + var(--safe-bottom)); box-shadow: 0 -10px 40px var(--shadow); }
-.set-head { position: sticky; top: 0; display: flex; align-items: center; justify-content: space-between;
-  padding: 10px 0; background: var(--panel-solid); }
+  padding: 0; box-shadow: 0 -10px 40px var(--shadow); }
+.set-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+  padding: 0 20px calc(20px + var(--safe-bottom)); }
+.set-head { flex: none; display: flex; align-items: center; justify-content: space-between;
+  padding: 14px 20px 10px; background: var(--panel-solid); border-bottom: 1px solid var(--line); position: relative; z-index: 2; }
 .set-title { font-size: 20px; font-weight: 700; }
 .set-group { margin: 18px 0 4px; color: var(--accent); font-size: 13px; font-weight: 600; }
 .set-row { display: flex; align-items: center; gap: 14px; min-height: 52px; border-bottom: 1px solid var(--line); }
 .set-row > span { flex: 1; }
-.set-row output { width: 38px; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; font-size: 14px; }
-input[type=range] { width: 46%; accent-color: var(--accent); height: 32px; }
+.set-row output { width: 62px; white-space: nowrap; flex: none; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; font-size: 14px; }
+input[type=range] { width: 40%; accent-color: var(--accent); height: 32px; }
 .seg { display: flex; background: var(--chip); border-radius: 12px; padding: 3px; }
 .seg button { height: 38px; padding: 0 12px; border: 0; border-radius: 9px; background: none; color: var(--muted);
   font: inherit; font-size: 14px; font-weight: 600; }
@@ -176,6 +178,7 @@ html[data-theme="light"] .swatches button { background: var(--sw-l); }
 .swatches button.on { box-shadow: 0 0 0 3px var(--panel-solid), 0 0 0 5px var(--ink); }
 
 .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; padding: 12px 0 4px; font-size: 14px; color: var(--muted); }
+.legend i.hard { background: var(--ink); }
 .legend i { display: inline-block; width: 14px; height: 14px; border-radius: 4px; margin-right: 6px; vertical-align: -2px; }
 .note { margin: 6px 0 4px; font-size: 13px; line-height: 1.45; color: var(--muted); }
 

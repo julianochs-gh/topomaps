@@ -138,6 +138,7 @@
       label: "#d9dfdb", labelHalo: "#0b0f12", refText: "#1a1208", refHalo: "#f2a25c",
       sky: "#0b0f12", horizon: "#132322", puckStroke: "#062420",
       place: "#f1f4f2", placeMinor: "#b9c4c0",
+      hard: "#e8e8e8",
       water: "#4a8fd0", waterFill: "rgba(74,143,208,0.22)", waterLabel: "#7fb2e3",
       snow: [255, 255, 255], snowA: 0.16, snowLine: "rgba(255,255,255,0.75)",
     },
@@ -149,6 +150,7 @@
       label: "#111111", labelHalo: "#ffffff", refText: "#ffffff", refHalo: "#111111",
       sky: "#ffffff", horizon: "#e9eceb", puckStroke: "#ffffff",
       place: "#000000", placeMinor: "#333333",
+      hard: "#1a1a1a",
       water: "#1f6fb8", waterFill: "rgba(31,111,184,0.16)", waterLabel: "#1f5e9c",
       snow: [150, 190, 225], snowA: 0.22, snowLine: "rgba(40,95,150,0.65)",
     },
@@ -196,6 +198,13 @@
     snowline: 1500,       // m
     peakLabels: true,     // mountain peak names + height
     water: true,          // rivers, streams and lakes
+    hiking: false,        // hiking paths with SAC difficulty (Overpass)
+    mtb: false,           // mountain bike trails with S0–S5 (Overpass)
+    gravel: false,        // unpaved tracks and paths (vector tiles)
+    roadbike: false,      // paved cycleways + signed cycle routes
+    whitewater: false,    // whitewater sections with grade (Overpass)
+    navZoom: 16.5,        // zoom while navigating
+    navAutoZoom: true,    // zoom out with speed
     placeLabels: true,    // city / town names
     placeLevel: 2,        // 1 big cities, 2 + towns, 3 + villages, 4 everything
     travelMode: "car",    // car | bike | foot
@@ -270,6 +279,13 @@
       "water-fill": { "fill-color": P.waterFill },
       "waterway": { "line-color": P.water },
       "waterway-label": { "text-color": P.waterLabel, "text-halo-color": P.bg },
+      "hiking-line": { "line-color": ["match", ["get", "sac"],
+        1, "#f2c94c", 2, "#f2994a", 3, "#eb5757", 4, "#bb6bd9", 5, "#8e44ad", P.hard] },
+      "mtb-line": { "line-color": ["match", ["get", "mtb"],
+        0, "#3ecf8e", 1, "#4da3ff", 2, "#eb5757", 3, "#a66bff", P.hard] },
+      "whitewater-line": { "line-color": ["step", ["get", "grade"],
+        "#4da3ff", 3, "#f2994a", 4, "#eb5757", 5, "#a66bff"] },
+      "outdoor-label": { "text-halo-color": P.bg },
       "peak-label": { "text-color": P.placeMinor, "text-halo-color": P.bg, "icon-color": P.placeMinor },
     };
     for (const [cls, key, stops] of ROADS) p["road-" + cls[0]] = { "line-color": P[key], "line-width": w(stops, s.roadWidth) };
@@ -392,6 +408,10 @@
         route: { type: "geojson", data: { type: "FeatureCollection", features: [] } },
         me: { type: "geojson", data: { type: "FeatureCollection", features: [] } },
         traffic: { type: "geojson", data: { type: "FeatureCollection", features: [] } },
+        hiking: { type: "geojson", data: { type: "FeatureCollection", features: [] } },
+        mtb: { type: "geojson", data: { type: "FeatureCollection", features: [] } },
+        cycleroutes: { type: "geojson", data: { type: "FeatureCollection", features: [] } },
+        whitewater: { type: "geojson", data: { type: "FeatureCollection", features: [] } },
         dest: { type: "geojson", data: { type: "FeatureCollection", features: [] } },
       },
       layers: [
@@ -419,6 +439,51 @@
           },
         },
         ...roadLayers(),
+        {
+          id: "cycleroute-line", type: "line", source: "cycleroutes",
+          layout: { visibility: s.roadbike ? "visible" : "none", "line-cap": "round", "line-join": "round" },
+          paint: {
+            "line-color": "#3ecf8e", "line-opacity": 0.35,
+            "line-width": ["interpolate", ["linear"], ["zoom"], 10, 3, 16, 10],
+          },
+        },
+        {
+          id: "roadbike-line", type: "line", source: "omt", "source-layer": "transportation", minzoom: 11,
+          filter: ["all", ["==", ["get", "class"], "path"], ["==", ["get", "subclass"], "cycleway"],
+            ["!=", ["get", "surface"], "unpaved"]],
+          layout: { visibility: s.roadbike ? "visible" : "none", "line-cap": "round", "line-join": "round" },
+          paint: { "line-color": "#3ecf8e", "line-width": ["interpolate", ["linear"], ["zoom"], 11, 1.4, 16, 4] },
+        },
+        {
+          id: "gravel-line", type: "line", source: "omt", "source-layer": "transportation", minzoom: 10,
+          filter: ["all", ["==", ["get", "surface"], "unpaved"],
+            ["match", ["get", "class"], ["track", "path", "service", "minor", "tertiary", "secondary"], true, false],
+            ["!", ["match", ["get", "subclass"], ["footway", "steps", "pedestrian"], true, false]]],
+          layout: { visibility: s.gravel ? "visible" : "none", "line-cap": "round", "line-join": "round" },
+          paint: { "line-color": "#d9a95b", "line-width": ["interpolate", ["linear"], ["zoom"], 10, 1, 16, 4] },
+        },
+        {
+          id: "whitewater-line", type: "line", source: "whitewater",
+          layout: { "line-cap": "round", "line-join": "round" },
+          paint: { "line-width": ["interpolate", ["linear"], ["zoom"], 9, 2.5, 15, 6], "line-opacity": 0.9 },
+        },
+        {
+          id: "hiking-line", type: "line", source: "hiking",
+          layout: { "line-cap": "butt", "line-join": "round" },
+          paint: {
+            "line-width": ["interpolate", ["linear"], ["zoom"], 12, 1.6, 16, 3.5],
+            "line-dasharray": ["case", [">=", ["get", "sac"], 4], ["literal", [1.5, 1.2]], ["literal", [1, 0]]],
+          },
+        },
+        {
+          id: "mtb-line", type: "line", source: "mtb",
+          layout: { "line-cap": "butt", "line-join": "round" },
+          paint: {
+            "line-width": ["interpolate", ["linear"], ["zoom"], 12, 1.6, 16, 3.5],
+            "line-offset": ["interpolate", ["linear"], ["zoom"], 12, 1.5, 16, 3.5],
+            "line-dasharray": ["case", [">=", ["get", "mtb"], 4], ["literal", [3, 1.5]], ["literal", [1, 0]]],
+          },
+        },
         {
           id: "route-casing", type: "line", source: "route",
           layout: { "line-cap": "round", "line-join": "round" },
@@ -489,6 +554,14 @@
             "text-font": ["Noto Sans Italic"], "text-size": 12, "symbol-spacing": 500, "text-letter-spacing": 0.05,
           },
           paint: { "text-halo-width": 1.6 },
+        },
+        {
+          id: "outdoor-label", type: "symbol", source: "whitewater", minzoom: 10,
+          layout: {
+            "symbol-placement": "line", "text-field": ["get", "label"], "text-font": ["Noto Sans Bold"],
+            "text-size": 11, "symbol-spacing": 300,
+          },
+          paint: { "text-color": "#ffffff", "text-halo-width": 2 },
         },
         {
           id: "peak-label", type: "symbol", source: "omt", "source-layer": "mountain_peak", minzoom: 9,
@@ -563,6 +636,9 @@
     }
     if (map.setSky) map.setSky(skySpec(P));
     if (map.getLayer("contour-label")) map.setLayoutProperty("contour-label", "visibility", s.contourLabels ? "visible" : "none");
+    for (const [id, key] of [["gravel-line", "gravel"], ["roadbike-line", "roadbike"], ["cycleroute-line", "roadbike"]]) {
+      if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", s[key] ? "visible" : "none");
+    }
     for (const id of ["water-fill", "waterway", "waterway-label"]) {
       if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", s.water ? "visible" : "none");
     }

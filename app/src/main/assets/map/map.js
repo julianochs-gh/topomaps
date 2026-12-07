@@ -62,6 +62,7 @@
     traffic: [],
     trafficTimer: 0,
     trafficText: "",
+    userZoomUntil: 0,  // manual zoom during navigation is kept for a while
   };
 
   // ---------------- History & favourites ----------------
@@ -151,8 +152,19 @@
       easing: (t) => t,
       essential: true,
     };
-    if (immediate) opts.zoom = nav ? 16.5 : Math.max(map.getZoom(), 14);
+    const userZoom = Date.now() < state.userZoomUntil;
+    if (nav && !userZoom && (immediate || settings.navAutoZoom)) opts.zoom = navZoom();
+    else if (immediate && !nav) opts.zoom = Math.max(map.getZoom(), 14);
     map.easeTo(opts);
+  }
+
+  // Zoom while navigating: fixed level, or zooming out with speed (city ~ level, motorway ~ 2 levels out)
+  function navZoom() {
+    const base = settings.navZoom;
+    if (!settings.navAutoZoom || !state.me || state.me.speed == null || isNaN(state.me.speed)) return base;
+    const kmh = state.me.speed * 3.6;
+    const t = Math.max(0, Math.min(1, (kmh - 30) / 100)); // 30 km/h -> 0, 130 km/h -> 1
+    return base + 0.5 - t * 2.5;
   }
 
   function setFollow(f) {
@@ -163,8 +175,15 @@
   }
 
   map.on("dragstart", () => setFollow(false));
+  map.on("zoomstart", (e) => { if (e.originalEvent && state.navigating) state.userZoomUntil = Date.now() + 15000; });
+  const overlays = {};
+  function applyOverlays() {
+    for (const k of ["hiking", "mtb", "whitewater"]) if (overlays[k]) overlays[k].setEnabled(!!settings[k]);
+    if (overlays.cycleroutes) overlays.cycleroutes.setEnabled(!!settings.roadbike);
+  }
   map.on("load", () => {
-    state.styleReady = true;
+    for (const k of ["hiking", "mtb", "whitewater", "cycleroutes"]) overlays[k] = new TopoTrails.Overlay(map, k);
+    applyOverlays();
     S.applySettings(map, settings, null, themeName());
     drawMe();
     if (state.route) setRouteLine(state.route.coords);
@@ -436,6 +455,7 @@
     if (state.styleReady) S.applySettings(map, settings, prev, themeName());
     applyUiTheme();
     applyTerrain();
+    applyOverlays();
     if (state.follow) camera(false);
     else if (want3d()) map.easeTo({ pitch: targetPitch(), duration: 300 });
   }
@@ -449,10 +469,11 @@
   }
 
   const fmt = (v) => (Math.round(v * 10) / 10).toFixed(1).replace(".", ",") + "×";
-  const RANGES = ["contourWidth", "contourOpacity", "roadWidth", "exaggeration", "navPitch", "browsePitch", "snowline"];
-  const fmtOf = (k, v) => (k.endsWith("Pitch") ? Math.round(v) + "°" : k === "snowline" ? Math.round(v) + " m" : fmt(v));
+  const RANGES = ["contourWidth", "contourOpacity", "roadWidth", "exaggeration", "navPitch", "browsePitch", "snowline", "navZoom"];
+  const fmtOf = (k, v) => (k.endsWith("Pitch") ? Math.round(v) + "°" : k === "snowline" ? Math.round(v) + " m"
+    : k === "navZoom" ? String(v).replace(".", ",") : fmt(v));
   const SEGS = ["contourSpacing", "theme", "placeLevel"];
-  const SWITCHES = ["contourLabels", "nav3d", "placeLabels", "snow", "slope", "slopeSnowOnly", "peakLabels", "water"];
+  const SWITCHES = ["contourLabels", "nav3d", "placeLabels", "snow", "slope", "slopeSnowOnly", "peakLabels", "water", "hiking", "mtb", "gravel", "roadbike", "whitewater", "navAutoZoom"];
 
   function syncSettingsUi() {
     for (const k of RANGES) {
@@ -634,6 +655,7 @@
     panBy(dx, dy) { setFollow(false); map.panBy([dx, dy], { duration: 0 }); },
     fling(vx, vy) { setFollow(false); map.panBy([vx * 0.25, vy * 0.25], { duration: 600, easing: (t) => 1 - Math.pow(1 - t, 3) }); },
     zoomBy(delta, x, y) {
+      if (state.navigating) state.userZoomUntil = Date.now() + 15000;
       const around = x != null && x >= 0 && !state.follow ? map.unproject([x, y]) : undefined;
       map.easeTo({ zoom: map.getZoom() + delta, around, duration: 250 });
     },

@@ -98,6 +98,28 @@
 
       <label class="set-row"><span>Gipfelnamen</span><input type="checkbox" id="st-peakLabels" class="sw"></label>
 
+      <div class="set-group">Outdoor</div>
+      <label class="set-row"><span>Wanderwege</span><input type="checkbox" id="st-hiking" class="sw"></label>
+      <div class="legend">
+        <span><i style="background:#f2c94c"></i>T1</span><span><i style="background:#f2994a"></i>T2</span>
+        <span><i style="background:#eb5757"></i>T3</span><span><i style="background:#bb6bd9"></i>T4</span>
+        <span><i style="background:#8e44ad"></i>T5</span><span><i class="hard"></i>T6</span>
+      </div>
+      <label class="set-row"><span>Mountainbike-Trails</span><input type="checkbox" id="st-mtb" class="sw"></label>
+      <div class="legend">
+        <span><i style="background:#3ecf8e"></i>S0</span><span><i style="background:#4da3ff"></i>S1</span>
+        <span><i style="background:#eb5757"></i>S2</span><span><i style="background:#a66bff"></i>S3</span>
+        <span><i class="hard"></i>S4–S5</span>
+      </div>
+      <label class="set-row"><span>Gravel (unbefestigte Wege)</span><input type="checkbox" id="st-gravel" class="sw"></label>
+      <label class="set-row"><span>Rennrad (Radwege, Radfernwege)</span><input type="checkbox" id="st-roadbike" class="sw"></label>
+      <label class="set-row"><span>Wildwasser</span><input type="checkbox" id="st-whitewater" class="sw"></label>
+      <div class="legend">
+        <span><i style="background:#4da3ff"></i>WW I–II</span><span><i style="background:#f2994a"></i>WW III</span>
+        <span><i style="background:#eb5757"></i>WW IV</span><span><i style="background:#a66bff"></i>WW V–VI</span>
+      </div>
+      <p class="note">Wege und Schwierigkeiten stammen aus OpenStreetMap und werden ab mittlerer Zoomstufe geladen. Nicht überall ist alles eingetragen.</p>
+
       <div class="set-group">Gewässer</div>
       <label class="set-row"><span>Flüsse, Bäche und Seen</span><input type="checkbox" id="st-water" class="sw"></label>
 
@@ -127,6 +149,10 @@
 
       <div class="set-group">Straßen</div>
       <label class="set-row"><span>Linienstärke</span><input type="range" id="st-roadWidth" min="0.4" max="2.5" step="0.1"><output></output></label>
+
+      <div class="set-group">Navigation</div>
+      <label class="set-row"><span>Zoom an Tempo anpassen</span><input type="checkbox" id="st-navAutoZoom" class="sw"></label>
+      <label class="set-row"><span>Zoomstufe</span><input type="range" id="st-navZoom" min="13" max="18.5" step="0.5"><output></output></label>
 
       <div class="set-group">3D</div>
       <label class="set-row"><span>3D beim Navigieren</span><input type="checkbox" id="st-nav3d" class="sw"></label>
@@ -159,6 +185,7 @@
 <script src="https://cdn.jsdelivr.net/npm/maplibre-contour@0.2.0/dist/index.min.js"></script>
 <script src="nav.js"></script>
 <script src="traffic.js"></script>
+<script src="trails.js"></script>
 <script src="style.js"></script>
 <script src="map.js"></script>
 </body>
