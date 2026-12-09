@@ -41,6 +41,7 @@ class NavController(
         private set
 
     private var tracker: Tracker? = null
+    private var labelledStep: app.topomaps.nav.RouteStep? = null
     private var lastReroute = 0L
     private var rerouting = false
     private val listeners = LinkedHashSet<() -> Unit>()
@@ -117,6 +118,8 @@ class NavController(
         dest = null
         tracker = null
         progress = null
+        labelledStep = null
+        renderer.setManeuverLabel(null, "")
         renderer.clearRoute()
         renderer.setNavigating(false)
         notifyListeners()
@@ -155,6 +158,13 @@ class NavController(
         if (!navigating) return
         val p = tracker?.update(LngLat(l.longitude, l.latitude)) ?: return
         progress = p
+        if (p.step !== labelledStep && p.step.type != "arrive") {
+            labelledStep = p.step
+            val s = p.step
+            val text = if (s.type == "off ramp" && s.exits.isNotEmpty())
+                "Ausfahrt ${s.exits}" + (if (s.name.isNotEmpty()) " · ${s.name}" else "") else s.name
+            renderer.setManeuverLabel(if (text.isNotEmpty()) s.coord else null, text)
+        }
         if (p.arrived) {
             CarToast.makeText(car, "Ziel erreicht", CarToast.LENGTH_LONG).show()
             stop()

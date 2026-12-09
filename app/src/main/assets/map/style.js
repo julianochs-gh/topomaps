@@ -287,6 +287,7 @@
       "whitewater-line": { "line-color": ["step", ["get", "g"],
         "#4da3ff", 3, "#f2994a", 4, "#eb5757", 5, "#a66bff"] },
       "outdoor-label": { "text-color": P.label, "text-halo-color": P.bg },
+      "nav-label": { "text-color": P.label, "text-halo-color": P.bg },
       "stop-dot": { "circle-color": P.route, "circle-stroke-color": P.puckStroke },
       "stop-num": { "text-color": P.puckStroke },
       "peak-label": { "text-color": P.placeMinor, "text-halo-color": P.bg, "icon-color": P.placeMinor },
@@ -424,6 +425,7 @@
           attribution: 'Wildwasser: <a href="https://rivermap.org" target="_blank">Rivermap</a> (ODbL)' },
         dest: { type: "geojson", data: { type: "FeatureCollection", features: [] } },
         stops: { type: "geojson", data: { type: "FeatureCollection", features: [] } },
+        navlabel: { type: "geojson", data: { type: "FeatureCollection", features: [] } },
         tracks: { type: "geojson", data: { type: "FeatureCollection", features: [] } },
         backcountry: { type: "geojson", data: { type: "FeatureCollection", features: [] } },
       },
@@ -625,6 +627,17 @@
             "text-allow-overlap": true, "text-ignore-placement": true,
           },
           paint: { "text-color": "#ffffff" },
+        },
+        {
+          id: "nav-label", type: "symbol", source: "navlabel",
+          layout: {
+            "text-field": ["get", "text"], "text-font": ["Noto Sans Bold"],
+            "text-size": ["interpolate", ["linear"], ["zoom"], 12, 14, 17, 17],
+            "text-anchor": "bottom", "text-offset": [0, -0.8], "text-max-width": 12,
+            "text-allow-overlap": true, "text-ignore-placement": true,
+            "text-pitch-alignment": "viewport", "text-rotation-alignment": "viewport",
+          },
+          paint: { "text-halo-width": 3 },
         },
         {
           id: "stop-dot", type: "circle", source: "stops",

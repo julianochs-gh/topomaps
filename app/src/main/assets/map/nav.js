@@ -195,7 +195,7 @@
         searchFrom = best;
         const st = {
           type: s.maneuver.type, modifier: s.maneuver.modifier, exit: s.maneuver.exit,
-          name: s.name, ref: s.ref, distance: s.distance, duration: s.duration, at: cum[best],
+          name: s.name, ref: s.ref, exits: s.exits, distance: s.distance, duration: s.duration, at: cum[best],
           last: s.maneuver.type === "arrive" ? li === rt.legs.length - 1 : undefined,
         };
         st.text = instruction(st);

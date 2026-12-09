@@ -139,6 +139,25 @@
     if (!puckAdded) { puck.setLngLat(state.me.coord).setRotation(state.me.bearing || 0).addTo(map); puckAdded = true; }
   }
 
+  // Name of the road at the next maneuver, placed at that point on the map
+  function setManeuverLabel(coord, text) {
+    const src = map.getSource("navlabel");
+    if (!src) return;
+    src.setData(coord && text ? { type: "Feature", geometry: { type: "Point", coordinates: coord }, properties: { text } }
+                              : { type: "FeatureCollection", features: [] });
+  }
+  let lastLabelStep = null;
+  function labelForStep(step) {
+    if (!step || step.type === "arrive" || step === lastLabelStep) return;
+    lastLabelStep = step;
+    const r = state.route;
+    if (!r || !r.cum) return;
+    let i = 0;
+    while (i < r.cum.length - 1 && r.cum[i] < step.at) i++;
+    const name = step.type === "off ramp" && step.exits ? `Ausfahrt ${step.exits}${step.name ? " · " + step.name : ""}` : (step.name || step.ref || "");
+    setManeuverLabel(r.coords[i], name);
+  }
+
   function setDestPin(coord) {
     const src = map.getSource("dest");
     if (!src) return;
@@ -408,7 +427,9 @@
     root.classList.toggle("nav", on);
     if (state.styleReady) {
       for (const id of MINOR_ROADS) if (map.getLayer(id)) map.setPaintProperty(id, "line-opacity", on ? 0.3 : (id === "road-tunnel" ? 0.35 : 1));
-      if (map.getLayer("road-label")) map.setPaintProperty("road-label", "text-opacity", on ? 0.55 : 1);
+      // While navigating, names appear only at the next turn or exit (nav-label), not along every road
+      for (const id of ["road-label", "road-ref"]) if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", on ? "none" : "visible");
+      if (!on) setManeuverLabel(null);
     }
     if (bridge && bridge.setKeepScreenOn) bridge.setKeepScreenOn(!!on);
     applyTerrain();
@@ -416,6 +437,7 @@
 
   function progress(p) {
     if (!p || !p.step) return;
+    labelForStep(p.step);
     if (p.arrived) { toast("Ziel erreicht"); stopNav(); return; }
     if (p.offRoute && Date.now() - state.lastReroute > 15000) { state.lastReroute = Date.now(); reroute(); }
     $("b-dist").textContent = N.fmtDist(p.distToStep);
@@ -1006,6 +1028,7 @@
       carDark = !!dark;
       if (settings.theme === "auto") applySettings(settings);
     },
+    setManeuverLabel(lon, lat, text) { if (lon == null) setManeuverLabel(null); else setManeuverLabel([lon, lat], text); },
     toggle3d() {
       if (state.navigating) { setSetting("nav3d", !settings.nav3d); return; }
       state.view3d = !state.view3d;

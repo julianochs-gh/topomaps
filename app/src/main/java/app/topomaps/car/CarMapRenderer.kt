@@ -185,6 +185,10 @@ class CarMapRenderer(
     fun recenter() { setFollowLocal(true); js("topo.recenter()") }
     fun zoom(delta: Float) = js("topo.zoomBy(${f(delta)},-1,-1)")
     fun toggle3d() = js("topo.toggle3d()")
+    fun setManeuverLabel(p: LngLat?, text: String) = js(
+        if (p == null) "topo.setManeuverLabel(null)"
+        else String.format(Locale.US, "topo.setManeuverLabel(%.6f,%.6f,%s)", p.lon, p.lat, org.json.JSONObject.quote(text))
+    )
     fun setSystemDark(dark: Boolean) = js("topo.setSystemDark($dark)")
 
     // ---------------- internals ----------------

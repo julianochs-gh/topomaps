@@ -22,6 +22,7 @@ data class RouteStep(
     val modifier: String?,
     val exit: Int?,
     val name: String,
+    val exits: String = "",
     val duration: Double,
     val at: Double,            // distance along route of the maneuver (m)
     val coord: LngLat,
@@ -204,6 +205,7 @@ object Router {
                     modifier = m.optString("modifier").ifEmpty { null },
                     exit = if (m.has("exit")) m.optInt("exit") else null,
                     name = name,
+                    exits = st.optString("exits"),
                     duration = st.optDouble("duration", 0.0),
                     at = cum[best],
                     coord = loc,
