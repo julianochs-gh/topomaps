@@ -188,9 +188,65 @@ object Router {
 
     /** Main route first; with [alternatives] (only between two points) up to two more. */
     fun routes(points: List<LngLat>, bearing: Float? = null, alternatives: Boolean = false): List<Route> {
-        val alt = alternatives && points.size == 2
+        val main = fetch(points, bearing, alternatives && points.size == 2, false)
+        if (!alternatives || points.size != 2 || main.size > 1) return main
+        // The server returns no alternatives: probe detours through points left/right of the main route
+        val best = main[0]
+        val from = points[0]; val to = points[1]
+        val mid = best.coords[best.coords.size / 2]
+        val d = Geo.dist(from, to)
+        val dx = (to.lon - from.lon) * Math.cos(Math.toRadians((from.lat + to.lat) / 2)); val dy = to.lat - from.lat
+        val len = Math.hypot(dx, dy).takeIf { it > 0 } ?: return main
+        val px = -dy / len; val py = dx / len // unit perpendicular (in "metric degrees")
+        val vias = listOf(0.12, -0.12, 0.25, -0.25).map { k ->
+            val off = (d * k).coerceIn(-40000.0, 40000.0).let { if (Math.abs(it) < 1500) Math.signum(it) * 1500 else it }
+            val deg = off / 111320.0
+            LngLat(mid.lon + px * deg / Math.cos(Math.toRadians(mid.lat)), mid.lat + py * deg)
+        }
+        val found = java.util.Collections.synchronizedList(ArrayList<Route>())
+        val threads = vias.map { v ->
+            Thread {
+                try { fetch(listOf(from, v, to), bearing, false, true).firstOrNull()?.let { found += it } } catch (_: Exception) { }
+            }.also { it.start() }
+        }
+        threads.forEach { it.join(12000) }
+        val out = ArrayList(main)
+        for (c in found.sortedBy { it.duration }) {
+            if (out.size >= 3) break
+            if (c.duration > best.duration * 1.45 || c.distance > best.distance * 1.6) continue
+            if (out.any { shared(c, it) > 0.75 }) continue
+            out += c
+        }
+        return out
+    }
+
+    /** Share of [a]'s length that runs along [b] (coarse grid match, ~80 m). */
+    private fun shared(a: Route, b: Route): Double {
+        val cells = HashSet<Long>()
+        fun key(x: Int, y: Int) = x.toLong() * 4_000_000L + y
+        for (i in 1 until b.coords.size) {
+            val p = b.coords[i - 1]; val q = b.coords[i]
+            val n = (Geo.dist(p, q) / 40).toInt() + 1
+            for (k in 0..n) {
+                val t = k.toDouble() / n
+                cells += key(((p.lon + (q.lon - p.lon) * t) / 0.001).toInt(), ((p.lat + (q.lat - p.lat) * t) / 0.0007).toInt())
+            }
+        }
+        var on = 0.0; var all = 0.0
+        for (i in 1 until a.coords.size) {
+            val p = a.coords[i - 1]; val q = a.coords[i]
+            val seg = Geo.dist(p, q); all += seg
+            val x = ((p.lon + q.lon) / 2 / 0.001).toInt(); val y = ((p.lat + q.lat) / 2 / 0.0007).toInt()
+            var hit = false
+            for (ix in -1..1) for (iy in -1..1) if (key(x + ix, y + iy) in cells) hit = true
+            if (hit) on += seg
+        }
+        return if (all > 0) on / all else 1.0
+    }
+
+    private fun fetch(points: List<LngLat>, bearing: Float?, alt: Boolean, viaDetour: Boolean): List<Route> {
         var url = URL_BASE + points.joinToString(";") { String.format(Locale.US, "%.6f,%.6f", it.lon, it.lat) } +
-            "?overview=full&geometries=geojson&steps=true&alternatives=${if (alt) "3" else "false"}&continue_straight=false"
+            "?overview=full&geometries=geojson&steps=true&alternatives=${if (alt) "3" else "false"}&continue_straight=${viaDetour}"
         if (bearing != null) {
             url += "&bearings=" + (listOf("${((bearing.toInt() % 360) + 360) % 360},45") + points.drop(1).map { "" }).joinToString(";")
             url += "&radiuses=" + (listOf("60") + points.drop(1).map { "unlimited" }).joinToString(";")
@@ -244,6 +300,8 @@ object Router {
             for (s in 0 until sa.length()) {
                 val st = sa.getJSONObject(s)
                 val m = st.getJSONObject("maneuver")
+                // a detour point is not a stop: no "arrive"/"depart" there
+                if (viaDetour && ((m.optString("type") == "arrive" && l < legs.length() - 1) || (m.optString("type") == "depart" && l > 0))) continue
                 val loc = m.getJSONArray("location").let { LngLat(it.getDouble(0), it.getDouble(1)) }
                 var best = searchFrom
                 var bd = Double.MAX_VALUE

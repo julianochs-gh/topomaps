@@ -102,6 +102,41 @@ for (const u of ["https://nominatim.openstreetmap.org/search?q=Kassel&format=jso
   await b2.close();
 }
 
+// ---- Phone: plan Kassel -> Göttingen, alternatives, start navigation (camera must land on us) ----
+{
+  const b6 = await chromium.launch({ args: ["--use-gl=swiftshader", "--enable-webgl", "--ignore-gpu-blocklist"] });
+  const c6 = await b6.newContext({ viewport: { width: 412, height: 860 }, geolocation: { latitude: 51.3127, longitude: 9.4467 }, permissions: ["geolocation"] });
+  const pg = await c6.newPage();
+  pg.on("pageerror", (e) => console.log("NAV pageerror", e.message));
+  await pg.goto(base);
+  await pg.waitForTimeout(7000);
+  try {
+    await pg.click("#q"); await pg.fill("#q", "Göttingen"); await pg.press("#q", "Enter");
+    await pg.waitForTimeout(4000);
+    await pg.click("#results li.r-item, #results li:not(.r-empty):not(.r-head)");
+    await pg.waitForTimeout(9000);
+    console.log("ALT count:", await pg.evaluate(() => (window.__topo.state.alts || []).length),
+      "buttons:", await pg.$$eval("#s-alts button", (l) => l.map((x) => x.innerText.replace(/\s+/g, " "))));
+    await pg.screenshot({ path: "shot-5-alts.png" });
+    await pg.click("#s-go");
+    const t0 = Date.now();
+    for (const ms of [300, 800, 1500, 3000, 6000]) {
+      await pg.waitForTimeout(ms - (Date.now() - t0) > 0 ? ms - (Date.now() - t0) : 0);
+      const st = await pg.evaluate(() => {
+        const m = window.__topo.map, me = window.__topo.state.me;
+        const c = m.getCenter();
+        const p = me ? m.project(me.coord) : null;
+        return { z: +m.getZoom().toFixed(2), pitch: Math.round(m.getPitch()), terr: !!m.getTerrain(), cen: [+c.lng.toFixed(4), +c.lat.toFixed(4)],
+          me: me && me.coord.map((x) => +x.toFixed(4)), mePx: p && [Math.round(p.x), Math.round(p.y)], pad: m.getPadding(),
+          elev: m.transform && m.transform.elevation, camAlt: m.getFreeCameraOptions ? Math.round(m.getFreeCameraOptions().position.toAltitude()) : null };
+      });
+      console.log("NAV t=" + ms, JSON.stringify(st));
+    }
+    await pg.screenshot({ path: "shot-6-navstart.png" });
+  } catch (e) { console.log("NAV failed:", e.message.split("\n")[0]); }
+  await b6.close();
+}
+
 // ---- Car mode: simulate driving, count console noise and main-thread lag ----
 {
   const b3 = await chromium.launch();

@@ -183,7 +183,7 @@
     mode = ROUTERS[mode] ? mode : "car";
     const coordStr = pts.map((p) => `${p[0].toFixed(6)},${p[1].toFixed(6)}`).join(";");
     const alts = opts.alternatives && pts.length === 2; // OSRM only offers alternatives between two points
-    let base = `${ROUTERS[mode]}${coordStr}?overview=full&geometries=geojson&steps=true&alternatives=${alts ? 3 : "false"}&continue_straight=false`;
+    let base = `${ROUTERS[mode]}${coordStr}?overview=full&geometries=geojson&steps=true&alternatives=${alts ? 3 : "false"}&continue_straight=${opts.via ? "true" : "false"}`;
     if (opts.bearing != null && !isNaN(opts.bearing)) {
       // Start on the road we are actually driving on, in our direction (not the opposite carriageway)
       base += "&bearings=" + [`${Math.round((opts.bearing + 360) % 360)},45`, ...pts.slice(1).map(() => "")].join(";");
@@ -200,7 +200,62 @@
     out.alternatives = j.routes.slice(1, 3).map((rt) => {
       const a = prepare(rt); a.mode = mode; a.waypoints = out.waypoints; return a;
     });
+    if (opts.via) out.steps = out.steps.filter((st, i) => !(st.type === "arrive" && st.last === false) && !(st.type === "depart" && i > 0));
+    if (alts && !out.alternatives.length) {
+      try { out.alternatives = await detours(pts[0], pts[1], mode, out, opts); } catch (e) { /* main route is enough */ }
+    }
     return out;
+  }
+
+  // The routing server sends no alternatives: probe detours through points left/right of the main route
+  async function detours(from, to, mode, best, opts) {
+    const mid = best.coords[Math.floor(best.coords.length / 2)];
+    const d = haversine(from, to);
+    const c = Math.cos(((from[1] + to[1]) / 2) * Math.PI / 180);
+    const dx = (to[0] - from[0]) * c, dy = to[1] - from[1];
+    const len = Math.hypot(dx, dy);
+    if (!len) return [];
+    const px = -dy / len, py = dx / len;
+    const vias = [0.12, -0.12, 0.25, -0.25].map((k) => {
+      let off = Math.max(-40000, Math.min(40000, d * k));
+      if (Math.abs(off) < 1500) off = Math.sign(off) * 1500;
+      const deg = off / 111320;
+      return [mid[0] + (px * deg) / Math.cos(mid[1] * Math.PI / 180), mid[1] + py * deg];
+    });
+    const got = await Promise.all(vias.map((v) => route([from, v, to], mode, { bearing: opts.bearing, via: true }).catch(() => null)));
+    const out = [];
+    for (const r of got.filter(Boolean).sort((a, b) => a.duration - b.duration)) {
+      if (out.length >= 2) break;
+      if (r.duration > best.duration * 1.45 || r.distance > best.distance * 1.6) continue;
+      if ([best, ...out].some((o) => shared(r, o) > 0.75)) continue;
+      r.waypoints = best.waypoints;
+      out.push(r);
+    }
+    return out;
+  }
+
+  // Share of a's length that runs along b (coarse grid match, ~80 m)
+  function shared(a, b) {
+    const cells = new Set();
+    const key = (x, y) => x * 4000000 + y;
+    for (let i = 1; i < b.coords.length; i++) {
+      const p = b.coords[i - 1], q = b.coords[i];
+      const n = Math.floor(haversine(p, q) / 40) + 1;
+      for (let k = 0; k <= n; k++) {
+        const t = k / n;
+        cells.add(key(Math.floor((p[0] + (q[0] - p[0]) * t) / 0.001), Math.floor((p[1] + (q[1] - p[1]) * t) / 0.0007)));
+      }
+    }
+    let on = 0, all = 0;
+    for (let i = 1; i < a.coords.length; i++) {
+      const p = a.coords[i - 1], q = a.coords[i];
+      const seg = haversine(p, q); all += seg;
+      const x = Math.floor((p[0] + q[0]) / 2 / 0.001), y = Math.floor((p[1] + q[1]) / 2 / 0.0007);
+      let hit = false;
+      for (let ix = -1; ix <= 1 && !hit; ix++) for (let iy = -1; iy <= 1; iy++) if (cells.has(key(x + ix, y + iy))) { hit = true; break; }
+      if (hit) on += seg;
+    }
+    return all ? on / all : 1;
   }
 
   // Speed limit per segment: >0 km/h, -1 = no limit, 0 = unknown
