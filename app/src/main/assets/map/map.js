@@ -98,7 +98,8 @@
   const mPerPx = (lat, z) => (40075016.686 * Math.cos((lat * Math.PI) / 180)) / (512 * Math.pow(2, z));
 
   // ---------------- 3D ----------------
-  const want3d = () => (state.navigating ? settings.nav3d : state.view3d);
+  // Terrain mesh is expensive: in Android Auto only when explicitly enabled (the tilt stays either way)
+  const want3d = () => (CAR && !settings.carTerrain ? false : (state.navigating ? settings.nav3d : state.view3d));
 
   function applyTerrain() {
     const on = want3d();
@@ -698,7 +699,7 @@
   const fmtOf = (k, v) => (k.endsWith("Pitch") ? Math.round(v) + "°" : k === "snowline" ? Math.round(v) + " m"
     : k === "navZoom" ? String(v).replace(".", ",") : fmt(v));
   const SEGS = ["contourSpacing", "theme", "placeLevel"];
-  const SWITCHES = ["contourLabels", "nav3d", "placeLabels", "snow", "slope", "slopeSnowOnly", "peakLabels", "water", "hiking", "mtb", "gravel", "roadbike", "whitewater", "navAutoZoom"];
+  const SWITCHES = ["contourLabels", "nav3d", "placeLabels", "snow", "slope", "slopeSnowOnly", "peakLabels", "water", "hiking", "mtb", "gravel", "roadbike", "whitewater", "navAutoZoom", "carTerrain"];
 
   function syncSettingsUi() {
     for (const k of RANGES) {

@@ -189,6 +189,7 @@
     contourLabels: true,
     roadWidth: 1,         // multiplier
     nav3d: true,          // 3D while navigating
+    carTerrain: false,    // real 3D terrain in Android Auto (heavy; tilt works without it)
     exaggeration: 1.5,    // terrain exaggeration
     navPitch: 62,         // camera tilt while navigating in 3D (degrees)
     browsePitch: 55,      // camera tilt in 3D while exploring
