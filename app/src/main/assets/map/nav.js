@@ -100,8 +100,21 @@
     const name = r.name || (r.display_name || "").split(",")[0] || "Ort";
     const street = a.road ? a.road + (a.house_number ? " " + a.house_number : "") : "";
     const city = a.city || a.town || a.village || a.municipality || "";
-    const sub = [street, a.postcode, city, a.country].filter((v, i, arr) => v && v !== name && arr.indexOf(v) === i).join(", ");
-    return { name, sub, coord: [+r.lon, +r.lat] };
+    const kind = r.addresstype || r.type;
+    const sub = [street, a.postcode, city, PLACE_RANK[kind] ? a.county : "", a.state, a.country]
+      .filter((v, i, arr) => v && v !== name && arr.indexOf(v) === i).join(", ");
+    return { name, sub, coord: [+r.lon, +r.lat], rank: PLACE_RANK[kind] || 0 };
+  }
+  // Settlements by size: a search for "Bremen" means the city, not the village near Soest
+  const PLACE_RANK = { city: 5, state: 5, town: 4, municipality: 3, village: 2, suburb: 1, hamlet: 1, locality: 1 };
+  function rerank(q, list) {
+    const n = (s) => String(s || "").toLowerCase().replace(/\s+/g, " ").trim();
+    const nq = n(q);
+    const exact = list.filter((x) => n(x.name) === nq && x.rank);
+    if (!exact.length) return list;
+    const best = exact.reduce((a, b) => (b.rank > a.rank ? b : a));
+    if (list[0] === best || (list[0].rank || 0) >= best.rank) return list;
+    return [best, ...list.filter((x) => x !== best)];
   }
 
   // Photon first (fast, typo-tolerant); Nominatim as fallback when Photon is slow or failing
@@ -124,6 +137,7 @@
         setTimeout(startNom, 1200);
       });
     }
+    res = rerank(q, res);
     if (res.length) { geoCache.set(key, res); if (geoCache.size > 60) geoCache.delete(geoCache.keys().next().value); }
     return res;
   }
@@ -148,6 +162,8 @@
     u.searchParams.set("q", q);
     u.searchParams.set("limit", "8");
     u.searchParams.set("lang", "de");
+    u.searchParams.set("location_bias_scale", "0.5"); // nearby helps, but big places still win
+    u.searchParams.set("zoom", "10");
     if (near) { u.searchParams.set("lat", near[1].toFixed(5)); u.searchParams.set("lon", near[0].toFixed(5)); }
     const r = signal ? await fetch(u, { signal }) : await fetchT(u, 8000);
     if (!r.ok) throw new Error("Suche fehlgeschlagen (" + r.status + ")");
@@ -158,9 +174,11 @@
   function placeFromFeature(f) {
     {
       const p = f.properties;
-      const sub = [p.street && (p.street + (p.housenumber ? " " + p.housenumber : "")), p.postcode, p.city || p.town || p.village, p.country]
+      const rank = p.osm_key === "place" ? PLACE_RANK[p.osm_value] || 0 : p.type === "city" || p.type === "state" ? 5 : 0;
+      const sub = [p.street && (p.street + (p.housenumber ? " " + p.housenumber : "")), p.postcode, p.city || p.town || p.village,
+        rank ? p.county : "", p.state, p.country]
         .filter(Boolean).filter((v, i, a) => a.indexOf(v) === i && v !== p.name).join(", ");
-      return { name: p.name || p.street || "Ort", sub, coord: f.geometry.coordinates };
+      return { name: p.name || p.street || "Ort", sub, coord: f.geometry.coordinates, rank };
     }
   }
 

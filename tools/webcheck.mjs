@@ -163,9 +163,9 @@ for (const u of ["https://nominatim.openstreetmap.org/search?q=Kassel&format=jso
         out[k] = [Math.round(r.duration / 60), ...r.alternatives.concat(more).map((x) => Math.round(x.duration / 60))].join("/") + ` min, main ${Math.round(t1 - t)} ms, alts +${Math.round(performance.now() - t1)} ms`; }
       catch (e) { out[k] = e.message; }
     }
-    for (const q of ["Wiesenstraße 5 Kassel", "Göttingen Bahnhof"]) {
+    for (const q of ["Wiesenstraße 5 Kassel", "Göttingen Bahnhof", "Bremen", "Hamburg", "Kassel"]) {
       const t = performance.now();
-      try { const r = await TopoNav.geocode(q, [9.48, 51.31]); out[q] = r.length + " results in " + Math.round(performance.now() - t) + " ms"; } catch (e) { out[q] = e.message; }
+      try { const r = await TopoNav.geocode(q, [9.48, 51.31]); out[q] = r.length + " results, first: " + (r[0] ? r[0].name + " (" + r[0].sub + ") " + r[0].coord.map((v) => v.toFixed(2)) : "-") + " in " + Math.round(performance.now() - t) + " ms"; } catch (e) { out[q] = e.message; }
     }
     return out;
   });

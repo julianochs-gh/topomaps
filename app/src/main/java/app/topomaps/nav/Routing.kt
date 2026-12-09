@@ -15,7 +15,7 @@ import kotlin.math.sqrt
 
 data class LngLat(val lon: Double, val lat: Double)
 
-data class Place(val name: String, val sub: String, val coord: LngLat)
+data class Place(val name: String, val sub: String, val coord: LngLat, val rank: Int = 0)
 
 /** A saved route from the phone: points in order; a null place means "my location". */
 data class SavedRoute(val name: String, val points: List<Place?>)
@@ -131,7 +131,19 @@ object Geocoder {
     private const val URL_BASE = "https://photon.komoot.io/api/"
 
     /** Photon at once, Nominatim joins after 1.2 s if Photon has not answered; first useful answer wins. */
-    fun search(q: String, near: LngLat?): List<Place> {
+    private val PLACE_RANK = mapOf("city" to 5, "state" to 5, "town" to 4, "municipality" to 3, "village" to 2, "suburb" to 1, "hamlet" to 1, "locality" to 1)
+
+    /** "Bremen" means the city, not the village near Soest: biggest exact name match first. */
+    private fun rerank(q: String, list: List<Place>): List<Place> {
+        fun n(s: String) = s.lowercase().trim().replace(Regex("\\s+"), " ")
+        val best = list.filter { n(it.name) == n(q) && it.rank > 0 }.maxByOrNull { it.rank } ?: return list
+        if (list.first() === best || list.first().rank >= best.rank) return list
+        return listOf(best) + list.filter { it !== best }
+    }
+
+    fun search(q: String, near: LngLat?): List<Place> = rerank(q, searchHedged(q, near))
+
+    private fun searchHedged(q: String, near: LngLat?): List<Place> {
         val results = java.util.concurrent.LinkedBlockingQueue<Result<List<Place>>>()
         Thread { results.put(runCatching { searchPhoton(q, near) }) }.start()
         var first = results.poll(1200, java.util.concurrent.TimeUnit.MILLISECONDS)
@@ -160,8 +172,10 @@ object Geocoder {
             val name = r.optString("name").ifEmpty { r.optString("display_name").substringBefore(",") }.ifEmpty { "Ort" }
             val street = a.optString("road").let { if (it.isEmpty()) "" else it + a.optString("house_number").let { n -> if (n.isEmpty()) "" else " $n" } }
             val city = listOf("city", "town", "village", "municipality").map { a.optString(it) }.firstOrNull { it.isNotEmpty() } ?: ""
-            val sub = listOf(street, a.optString("postcode"), city, a.optString("country")).filter { it.isNotEmpty() && it != name }.distinct().joinToString(", ")
-            out += Place(name, sub, LngLat(r.optString("lon").toDouble(), r.optString("lat").toDouble()))
+            val rank = PLACE_RANK[r.optString("addresstype").ifEmpty { r.optString("type") }] ?: 0
+            val sub = listOf(street, a.optString("postcode"), city, if (rank > 0) a.optString("county") else "", a.optString("state"), a.optString("country"))
+                .filter { it.isNotEmpty() && it != name }.distinct().joinToString(", ")
+            out += Place(name, sub, LngLat(r.optString("lon").toDouble(), r.optString("lat").toDouble()), rank)
         }
         return out
     }
@@ -169,7 +183,7 @@ object Geocoder {
     private fun searchPhoton(q: String, near: LngLat?): List<Place> {
         val sb = StringBuilder(URL_BASE)
             .append("?q=").append(URLEncoder.encode(q, "UTF-8"))
-            .append("&limit=8&lang=de")
+            .append("&limit=8&lang=de&location_bias_scale=0.5&zoom=10")
         if (near != null) sb.append(String.format(Locale.US, "&lat=%.5f&lon=%.5f", near.lat, near.lon))
         val feats = JSONObject(Http.getText(sb.toString(), 5_000)).getJSONArray("features")
         val out = ArrayList<Place>()
@@ -182,9 +196,11 @@ object Geocoder {
                 if (s.isEmpty()) "" else s + p.optString("housenumber").let { if (it.isEmpty()) "" else " $it" }
             }
             val city = listOf("city", "town", "village").map { p.optString(it) }.firstOrNull { it.isNotEmpty() } ?: ""
-            val sub = listOf(street, p.optString("postcode"), city, p.optString("country"))
+            val rank = if (p.optString("osm_key") == "place") PLACE_RANK[p.optString("osm_value")] ?: 0
+                else if (p.optString("type") == "city" || p.optString("type") == "state") 5 else 0
+            val sub = listOf(street, p.optString("postcode"), city, if (rank > 0) p.optString("county") else "", p.optString("state"), p.optString("country"))
                 .filter { it.isNotEmpty() && it != name }.distinct().joinToString(", ")
-            out += Place(name, sub, LngLat(c.getDouble(0), c.getDouble(1)))
+            out += Place(name, sub, LngLat(c.getDouble(0), c.getDouble(1)), rank)
         }
         return out
     }
