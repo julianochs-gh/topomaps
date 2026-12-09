@@ -31,7 +31,8 @@
           const t = el.tags || {};
           const name = t.name || t.exit_to || t.destination || "";
           const text = [t.ref, name].filter(Boolean).join(" ");
-          if (text) out.push({ coord: p, along: hit.along, text });
+          // one label per exit: both slip roads of the same junction share number and name
+          if (text && !out.some((x) => x.text === text && Math.abs(x.along - hit.along) < 1500)) out.push({ coord: p, along: hit.along, text });
         }
         out.sort((a, b) => a.along - b.along);
         if (onPartial) onPartial(out.slice());
