@@ -146,7 +146,7 @@ object Geocoder {
     private fun searchHedged(q: String, near: LngLat?): List<Place> {
         val results = java.util.concurrent.LinkedBlockingQueue<Result<List<Place>>>()
         Thread { results.put(runCatching { searchPhoton(q, near) }) }.start()
-        var first = results.poll(1200, java.util.concurrent.TimeUnit.MILLISECONDS)
+        var first = results.poll(2000, java.util.concurrent.TimeUnit.MILLISECONDS)
         if (first != null && first.getOrNull()?.isNotEmpty() == true) return first.getOrThrow()
         Thread { results.put(runCatching { searchNominatim(q, near) }) }.start()
         var waiting = if (first == null) 2 else 1
@@ -163,13 +163,15 @@ object Geocoder {
     private fun searchNominatim(q: String, near: LngLat?): List<Place> {
         val sb = StringBuilder("https://nominatim.openstreetmap.org/search?format=jsonv2&limit=8&addressdetails=1&accept-language=de&q=")
             .append(URLEncoder.encode(q, "UTF-8"))
-        if (near != null) sb.append(String.format(Locale.US, "&viewbox=%.3f,%.3f,%.3f,%.3f", near.lon - 1, near.lat + 0.6, near.lon + 1, near.lat - 0.6))
+        if (near != null && q.any { it.isDigit() }) sb.append(String.format(Locale.US, "&viewbox=%.3f,%.3f,%.3f,%.3f", near.lon - 1, near.lat + 0.6, near.lon + 1, near.lat - 0.6))
         val arr = org.json.JSONArray(Http.getText(sb.toString(), 8_000))
         val out = ArrayList<Place>()
         for (i in 0 until arr.length()) {
             val r = arr.getJSONObject(i)
             val a = r.optJSONObject("address") ?: JSONObject()
-            val name = r.optString("name").ifEmpty { r.optString("display_name").substringBefore(",") }.ifEmpty { "Ort" }
+            val name = r.optString("name")
+                .ifEmpty { a.optString("road").let { rd -> if (rd.isEmpty()) "" else rd + a.optString("house_number").let { if (it.isEmpty()) "" else " $it" } } }
+                .ifEmpty { r.optString("display_name").substringBefore(",") }.ifEmpty { "Ort" }
             val street = a.optString("road").let { if (it.isEmpty()) "" else it + a.optString("house_number").let { n -> if (n.isEmpty()) "" else " $n" } }
             val city = listOf("city", "town", "village", "municipality").map { a.optString(it) }.firstOrNull { it.isNotEmpty() } ?: ""
             val rank = PLACE_RANK[r.optString("addresstype").ifEmpty { r.optString("type") }] ?: 0
@@ -202,7 +204,7 @@ object Geocoder {
             val f = feats.getJSONObject(i)
             val p = f.getJSONObject("properties")
             val c = f.getJSONObject("geometry").getJSONArray("coordinates")
-            val name = p.optString("name").ifEmpty { p.optString("street").ifEmpty { "Ort" } }
+            val name = p.optString("name").ifEmpty { p.optString("street").let { s -> if (s.isEmpty()) "Ort" else s + p.optString("housenumber").let { if (it.isEmpty()) "" else " $it" } } }
             val street = p.optString("street").let { s ->
                 if (s.isEmpty()) "" else s + p.optString("housenumber").let { if (it.isEmpty()) "" else " $it" }
             }

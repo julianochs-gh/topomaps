@@ -97,7 +97,8 @@
   const NOMINATIM = "https://nominatim.openstreetmap.org/";
   function placeFromNominatim(r) {
     const a = r.address || {};
-    const name = r.name || (r.display_name || "").split(",")[0] || "Ort";
+    const a0 = r.address || {};
+    const name = r.name || (a0.road ? a0.road + (a0.house_number ? " " + a0.house_number : "") : "") || (r.display_name || "").split(",")[0] || "Ort";
     const street = a.road ? a.road + (a.house_number ? " " + a.house_number : "") : "";
     const city = a.city || a.town || a.village || a.municipality || "";
     const kind = r.addresstype || r.type;
@@ -134,7 +135,7 @@
         const fail = (e) => { if (done) return; lastErr = e; if (--pending <= 0) reject(lastErr); else startNom(); };
         const startNom = () => { if (nomStarted) return; nomStarted = true; geocodeNominatim(q, near).then(ok, fail); };
         geocodePhoton(q, near).then(ok, fail);
-        setTimeout(startNom, 1200);
+        setTimeout(startNom, 2000);
       });
     }
     res = rerank(q, res);
@@ -150,7 +151,7 @@
       u.searchParams.set("limit", "8");
       u.searchParams.set("addressdetails", "1");
       u.searchParams.set("accept-language", "de");
-      if (near) u.searchParams.set("viewbox", [near[0] - 1, near[1] + 0.6, near[0] + 1, near[1] - 0.6].map((v) => v.toFixed(3)).join(","));
+      if (near && /\d/.test(q)) u.searchParams.set("viewbox", [near[0] - 1, near[1] + 0.6, near[0] + 1, near[1] - 0.6].map((v) => v.toFixed(3)).join(","));
       const r = await fetchT(u, 8000);
       if (!r.ok) throw new Error("Suche nicht erreichbar (" + r.status + ")");
       return (await r.json()).map(placeFromNominatim);
@@ -186,7 +187,7 @@
       const sub = [p.street && (p.street + (p.housenumber ? " " + p.housenumber : "")), p.postcode, p.city || p.town || p.village,
         rank ? p.county : "", p.state, p.country]
         .filter(Boolean).filter((v, i, a) => a.indexOf(v) === i && v !== p.name).join(", ");
-      return { name: p.name || p.street || "Ort", sub, coord: f.geometry.coordinates, rank };
+      return { name: p.name || (p.street ? p.street + (p.housenumber ? " " + p.housenumber : "") : "") || "Ort", sub, coord: f.geometry.coordinates, rank };
     }
   }
 
