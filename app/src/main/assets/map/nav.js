@@ -87,13 +87,47 @@
   }
 
   // ---------- network ----------
+  // fetch with a time limit, so a hanging server never blocks the search
+  async function fetchT(url, ms) {
+    const ac = new AbortController();
+    const t = setTimeout(() => ac.abort(), ms);
+    try { return await fetch(url, { signal: ac.signal }); } finally { clearTimeout(t); }
+  }
+
+  const NOMINATIM = "https://nominatim.openstreetmap.org/";
+  function placeFromNominatim(r) {
+    const a = r.address || {};
+    const name = r.name || (r.display_name || "").split(",")[0] || "Ort";
+    const street = a.road ? a.road + (a.house_number ? " " + a.house_number : "") : "";
+    const city = a.city || a.town || a.village || a.municipality || "";
+    const sub = [street, a.postcode, city, a.country].filter((v, i, arr) => v && v !== name && arr.indexOf(v) === i).join(", ");
+    return { name, sub, coord: [+r.lon, +r.lat] };
+  }
+
+  // Photon first (fast, typo-tolerant); Nominatim as fallback when Photon is slow or failing
   async function geocode(q, near) {
+    try { return await geocodePhoton(q, near); }
+    catch (e) {
+      const u = new URL(NOMINATIM + "search");
+      u.searchParams.set("q", q);
+      u.searchParams.set("format", "jsonv2");
+      u.searchParams.set("limit", "8");
+      u.searchParams.set("addressdetails", "1");
+      u.searchParams.set("accept-language", "de");
+      if (near) u.searchParams.set("viewbox", [near[0] - 1, near[1] + 0.6, near[0] + 1, near[1] - 0.6].map((v) => v.toFixed(3)).join(","));
+      const r = await fetchT(u, 8000);
+      if (!r.ok) throw new Error("Suche nicht erreichbar (" + r.status + ")");
+      return (await r.json()).map(placeFromNominatim);
+    }
+  }
+
+  async function geocodePhoton(q, near) {
     const u = new URL(GEOCODER);
     u.searchParams.set("q", q);
     u.searchParams.set("limit", "8");
     u.searchParams.set("lang", "de");
     if (near) { u.searchParams.set("lat", near[1].toFixed(5)); u.searchParams.set("lon", near[0].toFixed(5)); }
-    const r = await fetch(u);
+    const r = await fetchT(u, 5000);
     if (!r.ok) throw new Error("Suche fehlgeschlagen (" + r.status + ")");
     const j = await r.json();
     return j.features.map(placeFromFeature);
@@ -109,11 +143,28 @@
   }
 
   async function reverse(coord) {
+    try { return await reversePhoton(coord); }
+    catch (e) {
+      const u = new URL(NOMINATIM + "reverse");
+      u.searchParams.set("lat", coord[1].toFixed(6));
+      u.searchParams.set("lon", coord[0].toFixed(6));
+      u.searchParams.set("format", "jsonv2");
+      u.searchParams.set("addressdetails", "1");
+      u.searchParams.set("accept-language", "de");
+      const r = await fetchT(u, 8000);
+      if (!r.ok) return null;
+      const p = placeFromNominatim(await r.json());
+      p.coord = coord;
+      return p;
+    }
+  }
+
+  async function reversePhoton(coord) {
     const u = new URL(REVERSE);
     u.searchParams.set("lat", coord[1].toFixed(6));
     u.searchParams.set("lon", coord[0].toFixed(6));
     u.searchParams.set("lang", "de");
-    const r = await fetch(u);
+    const r = await fetchT(u, 5000);
     if (!r.ok) throw new Error("reverse " + r.status);
     const j = await r.json();
     if (!j.features || !j.features.length) return null;

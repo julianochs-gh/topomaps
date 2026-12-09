@@ -96,6 +96,21 @@ object Geo {
 }
 
 object Http {
+    fun getText(url: String, timeoutMs: Int = 15_000): String {
+        val c = URL(url).openConnection() as HttpURLConnection
+        c.connectTimeout = minOf(10_000, timeoutMs)
+        c.readTimeout = timeoutMs
+        c.setRequestProperty("User-Agent", "TopoMaps-Android/0.3 (github.com/julianochs-gh/topomaps)")
+        c.setRequestProperty("Accept", "application/json")
+        try {
+            val code = c.responseCode
+            if (code !in 200..299) throw RuntimeException("HTTP $code")
+            return c.inputStream.bufferedReader().use { it.readText() }
+        } finally {
+            c.disconnect()
+        }
+    }
+
     fun getJson(url: String): JSONObject {
         val c = URL(url).openConnection() as HttpURLConnection
         c.connectTimeout = 10_000
@@ -115,12 +130,33 @@ object Http {
 object Geocoder {
     private const val URL_BASE = "https://photon.komoot.io/api/"
 
-    fun search(q: String, near: LngLat?): List<Place> {
+    fun search(q: String, near: LngLat?): List<Place> =
+        try { searchPhoton(q, near) } catch (e: Exception) { searchNominatim(q, near) }
+
+    private fun searchNominatim(q: String, near: LngLat?): List<Place> {
+        val sb = StringBuilder("https://nominatim.openstreetmap.org/search?format=jsonv2&limit=8&addressdetails=1&accept-language=de&q=")
+            .append(URLEncoder.encode(q, "UTF-8"))
+        if (near != null) sb.append(String.format(Locale.US, "&viewbox=%.3f,%.3f,%.3f,%.3f", near.lon - 1, near.lat + 0.6, near.lon + 1, near.lat - 0.6))
+        val arr = org.json.JSONArray(Http.getText(sb.toString(), 8_000))
+        val out = ArrayList<Place>()
+        for (i in 0 until arr.length()) {
+            val r = arr.getJSONObject(i)
+            val a = r.optJSONObject("address") ?: JSONObject()
+            val name = r.optString("name").ifEmpty { r.optString("display_name").substringBefore(",") }.ifEmpty { "Ort" }
+            val street = a.optString("road").let { if (it.isEmpty()) "" else it + a.optString("house_number").let { n -> if (n.isEmpty()) "" else " $n" } }
+            val city = listOf("city", "town", "village", "municipality").map { a.optString(it) }.firstOrNull { it.isNotEmpty() } ?: ""
+            val sub = listOf(street, a.optString("postcode"), city, a.optString("country")).filter { it.isNotEmpty() && it != name }.distinct().joinToString(", ")
+            out += Place(name, sub, LngLat(r.optString("lon").toDouble(), r.optString("lat").toDouble()))
+        }
+        return out
+    }
+
+    private fun searchPhoton(q: String, near: LngLat?): List<Place> {
         val sb = StringBuilder(URL_BASE)
             .append("?q=").append(URLEncoder.encode(q, "UTF-8"))
             .append("&limit=8&lang=de")
         if (near != null) sb.append(String.format(Locale.US, "&lat=%.5f&lon=%.5f", near.lat, near.lon))
-        val feats = Http.getJson(sb.toString()).getJSONArray("features")
+        val feats = JSONObject(Http.getText(sb.toString(), 5_000)).getJSONArray("features")
         val out = ArrayList<Place>()
         for (i in 0 until feats.length()) {
             val f = feats.getJSONObject(i)
