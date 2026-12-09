@@ -182,7 +182,8 @@
     opts = opts || {};
     mode = ROUTERS[mode] ? mode : "car";
     const coordStr = pts.map((p) => `${p[0].toFixed(6)},${p[1].toFixed(6)}`).join(";");
-    let base = `${ROUTERS[mode]}${coordStr}?overview=full&geometries=geojson&steps=true&alternatives=false&continue_straight=false`;
+    const alts = opts.alternatives && pts.length === 2; // OSRM only offers alternatives between two points
+    let base = `${ROUTERS[mode]}${coordStr}?overview=full&geometries=geojson&steps=true&alternatives=${alts ? 3 : "false"}&continue_straight=false`;
     if (opts.bearing != null && !isNaN(opts.bearing)) {
       // Start on the road we are actually driving on, in our direction (not the opposite carriageway)
       base += "&bearings=" + [`${Math.round((opts.bearing + 360) % 360)},45`, ...pts.slice(1).map(() => "")].join(";");
@@ -196,6 +197,9 @@
     const out = prepare(j.routes[0]);
     out.mode = mode;
     out.waypoints = (j.waypoints || []).map((w) => w.location);
+    out.alternatives = j.routes.slice(1, 3).map((rt) => {
+      const a = prepare(rt); a.mode = mode; a.waypoints = out.waypoints; return a;
+    });
     return out;
   }
 

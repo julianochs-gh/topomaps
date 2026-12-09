@@ -224,23 +224,25 @@ class RoutePreviewScreen(
             else b.setItemList(ItemList.Builder().setNoItemsMessage(error!!).build())
             return b.build()
         }
-        val title = SpannableString(" ")
-        title.setSpan(DurationSpan.create(r.duration.toLong()), 0, 1, Spanned.SPAN_INCLUSIVE_INCLUSIVE)
-        val dist = SpannableString("  · Topo-Route")
-        dist.setSpan(DistanceSpan.create(CarUi.distance(r.distance)), 0, 1, Spanned.SPAN_INCLUSIVE_INCLUSIVE)
-        b.setItemList(
-            ItemList.Builder()
-                .addItem(
-                    Row.Builder()
-                        .setTitle(CarText.Builder(title).build())
-                        .addText(CarText.Builder(dist).build())
-                        .addText(Instructions.formatDistance(r.distance) + " · " + Instructions.formatDuration(r.duration))
-                        .build()
-                )
-                .setSelectedIndex(0)
-                .setOnSelectedListener { }
-                .build()
-        )
+        val options = nav.alternatives.ifEmpty { listOf(r) }
+        val best = options.minOf { it.duration }
+        val items = ItemList.Builder()
+        options.forEachIndexed { i, opt ->
+            val title = SpannableString("\u00a0")
+            title.setSpan(DurationSpan.create(opt.duration.toLong()), 0, 1, Spanned.SPAN_INCLUSIVE_INCLUSIVE)
+            val tag = if (i == 0 || opt.duration - best < 60) "schnellste" else "+" + Instructions.formatDuration(opt.duration - best)
+            val dist = SpannableString("\u00a0 · $tag")
+            dist.setSpan(DistanceSpan.create(CarUi.distance(opt.distance)), 0, 1, Spanned.SPAN_INCLUSIVE_INCLUSIVE)
+            items.addItem(
+                Row.Builder()
+                    .setTitle(CarText.Builder(title).build())
+                    .addText(CarText.Builder(dist).build())
+                    .build()
+            )
+        }
+        items.setSelectedIndex(nav.altIndex.coerceIn(0, options.size - 1))
+        items.setOnSelectedListener { i -> nav.selectAlternative(i) }
+        b.setItemList(items.build())
         b.setNavigateAction(
             Action.Builder().setTitle("Los")
                 .setBackgroundColor(nav.renderer.accent.let { CarColor.createCustom(it, it) })

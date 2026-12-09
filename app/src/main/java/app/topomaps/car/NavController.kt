@@ -43,6 +43,21 @@ class NavController(
         private set
     var savedRoutes: List<SavedRoute> = emptyList()
         private set
+    /** Route options of the current preview (main route first) and the chosen one. */
+    var alternatives: List<Route> = emptyList()
+        private set
+    var altIndex = 0
+        private set
+
+    fun selectAlternative(i: Int) {
+        val r = alternatives.getOrNull(i) ?: return
+        altIndex = i
+        route = r
+        renderer.setRoute(r)
+        renderer.setAlternatives(alternatives, i)
+        notifyListeners()
+    }
+
     /** Stops still ahead (between here and [dest]). */
     var stops: MutableList<Place> = ArrayList()
         private set
@@ -95,11 +110,15 @@ class NavController(
         if (places.isEmpty()) throw IllegalStateException("Route ohne Ziel")
         val target = places.last()
         val via = places.dropLast(1)
-        val r = try {
-            withContext(Dispatchers.IO) { Router.route(listOf(from) + via.map { it.coord } + target.coord) }
+        val all = try {
+            withContext(Dispatchers.IO) { Router.routes(listOf(from) + via.map { it.coord } + target.coord, null, alternatives = true) }
         } catch (e: Exception) {
             CarLog.e("Routing fehlgeschlagen", e); throw e
         }
+        val r = all.first()
+        alternatives = all
+        altIndex = 0
+        renderer.setAlternatives(all, 0)
         route = r
         dest = target
         stops = via.toMutableList()
@@ -115,6 +134,8 @@ class NavController(
         route = null
         dest = null
         stops = ArrayList()
+        alternatives = emptyList()
+        renderer.setAlternatives(emptyList(), 0)
         renderer.setStops(stops)
         renderer.clearRoute()
         renderer.recenter()
@@ -123,6 +144,8 @@ class NavController(
 
     fun start() {
         val r = route ?: return
+        alternatives = emptyList()
+        renderer.setAlternatives(emptyList(), 0)
         CarLog.i("Navigation gestartet: ${dest?.name}")
         navManager.navigationStarted()
         navigating = true

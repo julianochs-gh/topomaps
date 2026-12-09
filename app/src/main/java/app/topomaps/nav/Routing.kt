@@ -184,9 +184,13 @@ object Router {
      * Route through all points in order (start, stops…, destination). [bearing] is the current
      * heading: the route then starts on our carriageway, in our direction. U-turns at stops allowed.
      */
-    fun route(points: List<LngLat>, bearing: Float? = null): Route {
+    fun route(points: List<LngLat>, bearing: Float? = null): Route = routes(points, bearing, false).first()
+
+    /** Main route first; with [alternatives] (only between two points) up to two more. */
+    fun routes(points: List<LngLat>, bearing: Float? = null, alternatives: Boolean = false): List<Route> {
+        val alt = alternatives && points.size == 2
         var url = URL_BASE + points.joinToString(";") { String.format(Locale.US, "%.6f,%.6f", it.lon, it.lat) } +
-            "?overview=full&geometries=geojson&steps=true&alternatives=false&continue_straight=false"
+            "?overview=full&geometries=geojson&steps=true&alternatives=${if (alt) "3" else "false"}&continue_straight=false"
         if (bearing != null) {
             url += "&bearings=" + (listOf("${((bearing.toInt() % 360) + 360) % 360},45") + points.drop(1).map { "" }).joinToString(";")
             url += "&radiuses=" + (listOf("60") + points.drop(1).map { "unlimited" }).joinToString(";")
@@ -199,7 +203,9 @@ object Router {
         if (j.optString("code") != "Ok") throw RuntimeException("Keine Route gefunden")
         val routes = j.getJSONArray("routes")
         if (routes.length() == 0) throw RuntimeException("Keine Route gefunden")
-        val rt = routes.getJSONObject(0)
+        val out = ArrayList<Route>()
+        for (ri in 0 until minOf(3, routes.length())) {
+        val rt = routes.getJSONObject(ri)
 
         val ca = rt.getJSONObject("geometry").getJSONArray("coordinates")
         val coords = ArrayList<LngLat>(ca.length())
@@ -267,10 +273,12 @@ object Router {
             }
         }
         val maxspeeds = if (speedsOk && speeds.size == coords.size - 1) speeds.toIntArray() else null
-        return Route(
+        out += Route(
             coords, cum, steps, rt.getDouble("distance"), rt.getDouble("duration"),
             maxspeeds, refs.toList(),
         )
+        }
+        return out
     }
 }
 

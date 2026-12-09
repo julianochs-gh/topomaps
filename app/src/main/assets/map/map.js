@@ -200,6 +200,42 @@
     TopoExits.forRoute(r, (partial) => { if (state.route === r) setExits(partial); });
   }
 
+  // ---- route alternatives (preview only) ----
+  function renderAlts() {
+    const alts = state.navigating ? [] : state.alts || [];
+    const src = map.getSource("routealt");
+    const best = alts.length ? Math.min(...alts.map((a) => a.duration)) : 0;
+    const diff = (a) => (a.duration - best < 60 ? "schnellste" : "+" + N.fmtDur(a.duration - best));
+    if (src) src.setData({ type: "FeatureCollection", features: alts.map((a, i) => ({ a, i })).filter((x) => x.i !== state.altIdx)
+      .map(({ a, i }) => ({ type: "Feature", properties: { idx: i, label: diff(a) }, geometry: { type: "LineString", coordinates: a.coords } })) });
+    if (CAR) return;
+    const box = $("s-alts");
+    box.innerHTML = "";
+    if (alts.length > 1) {
+      alts.forEach((a, i) => {
+        const b = document.createElement("button"); b.type = "button";
+        b.className = i === state.altIdx ? "on" : "";
+        const t = document.createElement("b"); t.textContent = N.fmtDur(a.duration);
+        const d = document.createElement("span"); d.textContent = `${N.fmtDist(a.distance)} · ${diff(a)}`;
+        b.append(t, d);
+        b.addEventListener("click", () => selectAlt(i));
+        box.appendChild(b);
+      });
+    }
+    box.hidden = alts.length < 2 || state.navigating;
+  }
+  function selectAlt(i) {
+    if (!state.alts || !state.alts[i]) return;
+    state.altIdx = i;
+    const r = state.alts[i];
+    state.route = r;
+    setRouteLine(r.coords);
+    renderAlts();
+    loadExits();
+    clearTraffic(); refreshTraffic();
+    $("s-sub").textContent = `${N.fmtDist(r.distance)} · ${N.fmtDur(r.duration)}` + (state.dest && state.dest.sub ? ` · ${state.dest.sub}` : "");
+  }
+
   function setDestPin(coord) {
     const src = map.getSource("dest");
     if (!src) return;
@@ -223,8 +259,12 @@
       const bn = $("banner");
       if (bn && !bn.hidden) pad.top += bn.offsetHeight + 12;
     }
+    const H = map.getContainer().clientHeight, W = map.getContainer().clientWidth;
+    // never pad more than the screen allows (otherwise the camera ends up looking into the sky)
+    const over = pad.top + pad.bottom - (H - 120);
+    if (over > 0) { const k = (H - 120) / (pad.top + pad.bottom); pad.top = Math.round(pad.top * k); pad.bottom = Math.round(pad.bottom * k); }
+    if (pad.left + pad.right > W - 120) { pad.left = 0; pad.right = 0; }
     if (state.navigating) {
-      const H = map.getContainer().clientHeight;
       const avail = Math.max(0, H - pad.top - pad.bottom);
       pad.top += Math.round(avail * 0.5); // centre of the rest sits at ~75 % of the free height
     }
@@ -237,8 +277,10 @@
     const nav = state.navigating;
     const pad = followPadding();
     anim.holdUntil = performance.now() + 650;
+    const c = anim.pos && isFinite(anim.pos[0]) && isFinite(anim.pos[1]) ? anim.pos : state.me.coord;
+    if (!isFinite(anim.bearing)) anim.bearing = state.me.bearing || 0;
     const opts = {
-      center: anim.pos || state.me.coord,
+      center: c,
       bearing: nav ? (state.northUp ? 0 : anim.bearing) : (state.view3d ? map.getBearing() : 0),
       pitch: targetPitch(),
       padding: pad,
@@ -581,10 +623,13 @@
     const pts = planList().map(pointOf);
     if (pts.some((x) => !x)) { toast("Noch kein Standort – bitte GPS aktivieren oder einen Start wählen"); return; }
     try {
-      const r = await N.route(pts, settings.travelMode || "car");
+      const r = await N.route(pts, settings.travelMode || "car", { alternatives: true });
+      state.alts = [r, ...(r.alternatives || [])];
+      state.altIdx = 0;
       state.route = r;
       state.tracker = null;
       setRouteLine(r.coords);
+      renderAlts();
       renderStops();
       hideCard();
       loadExits();
@@ -854,6 +899,8 @@
       catch (e) { toast(e.message); return; }
     }
     setNavMode(true);
+    state.alts = null;
+    renderAlts();
     renderStops();
     state.tracker = new N.Tracker(state.route);
     $("searchbar").hidden = true; $("banner").hidden = false;
@@ -862,8 +909,11 @@
     $("s-mode").hidden = true;
     $("s-fav").hidden = true;
     $("s-save").hidden = true;
-    setFollow(true);
+    // Terrain was just switched on: let the map settle one frame, then fly in (doing both at once
+    // left the camera pointing into the sky with a black screen)
+    await new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res)));
     if (state.me) onLocation(state.me.raw || state.me.coord, state.me.bearing, state.me.speed, state.me.acc);
+    setFollow(true);
   }
 
   function stopNav() {
@@ -872,6 +922,8 @@
     state.stops = [];
     state.start = null;
     state.pick = null;
+    state.alts = null;
+    renderAlts();
     renderStops();
     setRouteLine(null);
     setDestPin(null);
@@ -1137,6 +1189,8 @@
       const layers = CLICKABLE.filter((id) => map.getLayer(id) && map.getLayoutProperty(id, "visibility") !== "none");
       const box = [[e.point.x - 12, e.point.y - 12], [e.point.x + 12, e.point.y + 12]];
       const hits = layers.length ? map.queryRenderedFeatures(box, { layers }) : [];
+      const altHit = map.getLayer("routealt-line") ? map.queryRenderedFeatures(box, { layers: ["routealt-line", "routealt-label"] }) : [];
+      if (altHit.length && !state.navigating) { selectAlt(altHit[0].properties.idx); return; }
       if (!hits.length) { if (!$("card").hidden) hideCard(); return; }
       hits.sort((a, b) => CLICKABLE.indexOf(a.layer.id) - CLICKABLE.indexOf(b.layer.id));
       const f = hits[0], pr = f.properties || {}, id = f.layer.id;
@@ -1351,8 +1405,16 @@
       $("speed").hidden = true;
     },
     addHistory(name, sub, lon, lat) { addHistory({ name, sub, coord: [lon, lat] }); },
+    setAlternatives(list, sel) {
+      state.alts = (list || []).map((x) => ({ coords: x.c, duration: x.d, distance: x.m }));
+      state.altIdx = sel || 0;
+      renderAlts();
+    },
     setStops(list) { state.stops = (list || []).map((c, i) => ({ name: `Stopp ${i + 1}`, coord: c })); renderStops(); },
-    setNavigating(on) { setNavMode(!!on); setFollow(true); updateSpeed(); updateTrafficAhead(); },
+    setNavigating(on) {
+      setNavMode(!!on);
+      requestAnimationFrame(() => requestAnimationFrame(() => { setFollow(true); updateSpeed(); updateTrafficAhead(); }));
+    },
     fitRoute() { fitRoute(); },
     recenter() { setFollow(true); },
     setSystemDark(dark) {

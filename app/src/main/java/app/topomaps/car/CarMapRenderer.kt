@@ -189,6 +189,11 @@ class CarMapRenderer(
     fun recenter() { setFollowLocal(true); js("topo.recenter()") }
     fun zoom(delta: Float) = js("topo.zoomBy(${f(delta)},-1,-1)")
     fun toggle3d() = js("topo.toggle3d()")
+    fun setAlternatives(routes: List<app.topomaps.nav.Route>, selected: Int) = js(
+        "topo.setAlternatives([" + routes.joinToString(",") {
+            "{\"c\":${it.coordsJson()},\"d\":${it.duration.toLong()},\"m\":${it.distance.toLong()}}"
+        } + "],$selected)"
+    )
     fun setStops(stops: List<app.topomaps.nav.Place>) = js(
         "topo.setStops(" + stops.joinToString(",", "[", "]") {
             String.format(Locale.US, "[%.6f,%.6f]", it.coord.lon, it.coord.lat)
