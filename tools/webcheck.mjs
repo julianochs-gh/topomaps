@@ -118,9 +118,11 @@ for (const u of ["https://nominatim.openstreetmap.org/search?q=Kassel&format=jso
     console.log("ALT count:", await pg.evaluate(() => (window.__topo.state.alts || []).length),
       "buttons:", await pg.$$eval("#s-alts button", (l) => l.map((x) => x.innerText.replace(/\s+/g, " "))));
     await pg.screenshot({ path: "shot-5-alts.png" });
+    // like a phone on mobile data: elevation tiles arrive late
+    await pg.route(/elevation-tiles|terrarium/, async (rt) => { await new Promise((x) => setTimeout(x, 2500)); rt.continue().catch(() => {}); });
     await pg.click("#s-go");
     const t0 = Date.now();
-    for (const ms of [300, 800, 1500, 3000, 6000]) {
+    for (const ms of [300, 800, 1500, 3000, 6000, 9000]) {
       await pg.waitForTimeout(ms - (Date.now() - t0) > 0 ? ms - (Date.now() - t0) : 0);
       const st = await pg.evaluate(() => {
         const m = window.__topo.map, me = window.__topo.state.me;
@@ -130,6 +132,16 @@ for (const u of ["https://nominatim.openstreetmap.org/search?q=Kassel&format=jso
           me: me && me.coord.map((x) => +x.toFixed(4)), mePx: p && [Math.round(p.x), Math.round(p.y)], pad: m.getPadding(),
           elev: m.transform && m.transform.elevation, camAlt: m.getFreeCameraOptions ? Math.round(m.getFreeCameraOptions().position.toAltitude()) : null };
       });
+      const png = (await pg.screenshot()).toString("base64");
+      st.lum = await pg.evaluate(async (b64) => {
+        const img = new Image(); img.src = "data:image/png;base64," + b64; await img.decode();
+        const c = document.createElement("canvas"); c.width = img.width; c.height = img.height;
+        const g = c.getContext("2d"); g.drawImage(img, 0, 0);
+        const d = g.getImageData(0, Math.round(img.height * 0.3), img.width, Math.round(img.height * 0.35)).data;
+        let sum = 0, sq = 0, n = 0;
+        for (let i = 0; i < d.length; i += 16) { const l = 0.3 * d[i] + 0.59 * d[i + 1] + 0.11 * d[i + 2]; sum += l; sq += l * l; n++; }
+        const m = sum / n; return { mean: Math.round(m), sd: Math.round(Math.sqrt(sq / n - m * m)) };
+      }, png);
       console.log("NAV t=" + ms, JSON.stringify(st));
     }
     await pg.screenshot({ path: "shot-6-navstart.png" });

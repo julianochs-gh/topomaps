@@ -303,6 +303,30 @@
     return base + 0.5 - t * 2.5;
   }
 
+  // After navigation starts, the 3D camera is placed before the terrain under us has loaded
+  // (elevation 0 → camera inside the mountain → black screen). Once the real elevation is known,
+  // re-apply terrain and camera – the same thing switching 2D→3D by hand used to fix.
+  let settleT = null;
+  function settleNavCamera() {
+    clearTimeout(settleT);
+    const until = performance.now() + 15000;
+    let done = false;
+    const check = () => {
+      if (!state.navigating || !state.follow || done || performance.now() > until) return;
+      if (!map.getTerrain() || !state.me) { settleT = setTimeout(check, 600); return; }
+      let e = null;
+      try { e = map.queryTerrainElevation(state.me.coord); } catch (err) { /* not ready */ }
+      if (e != null && map.areTilesLoaded()) {
+        done = true;
+        applyTerrain();
+        camera(true);
+        return;
+      }
+      settleT = setTimeout(check, 400);
+    };
+    settleT = setTimeout(check, 400);
+  }
+
   function setFollow(f) {
     state.follow = f;
     $("recenter").hidden = f || CAR;
@@ -914,6 +938,7 @@
     await new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res)));
     if (state.me) onLocation(state.me.raw || state.me.coord, state.me.bearing, state.me.speed, state.me.acc);
     setFollow(true);
+    settleNavCamera();
   }
 
   function stopNav() {
@@ -1413,7 +1438,7 @@
     setStops(list) { state.stops = (list || []).map((c, i) => ({ name: `Stopp ${i + 1}`, coord: c })); renderStops(); },
     setNavigating(on) {
       setNavMode(!!on);
-      requestAnimationFrame(() => requestAnimationFrame(() => { setFollow(true); updateSpeed(); updateTrafficAhead(); }));
+      requestAnimationFrame(() => requestAnimationFrame(() => { setFollow(true); updateSpeed(); updateTrafficAhead(); if (on) settleNavCamera(); }));
     },
     fitRoute() { fitRoute(); },
     recenter() { setFollow(true); },
