@@ -288,6 +288,8 @@
         "#4da3ff", 3, "#f2994a", 4, "#eb5757", 5, "#a66bff"] },
       "outdoor-label": { "text-color": P.label, "text-halo-color": P.bg },
       "nav-label": { "text-color": P.label, "text-halo-color": P.bg },
+      "exit-label": { "text-color": P.label, "text-halo-color": P.bg },
+      "exit-dot": { "circle-color": P.motorway, "circle-stroke-color": P.bg },
       "stop-dot": { "circle-color": P.route, "circle-stroke-color": P.puckStroke },
       "stop-num": { "text-color": P.puckStroke },
       "peak-label": { "text-color": P.placeMinor, "text-halo-color": P.bg, "icon-color": P.placeMinor },
@@ -426,6 +428,7 @@
         dest: { type: "geojson", data: { type: "FeatureCollection", features: [] } },
         stops: { type: "geojson", data: { type: "FeatureCollection", features: [] } },
         navlabel: { type: "geojson", data: { type: "FeatureCollection", features: [] } },
+        exits: { type: "geojson", data: { type: "FeatureCollection", features: [] } },
         tracks: { type: "geojson", data: { type: "FeatureCollection", features: [] } },
         backcountry: { type: "geojson", data: { type: "FeatureCollection", features: [] } },
       },
@@ -627,6 +630,21 @@
             "text-allow-overlap": true, "text-ignore-placement": true,
           },
           paint: { "text-color": "#ffffff" },
+        },
+        {
+          id: "exit-dot", type: "circle", source: "exits", minzoom: 9,
+          paint: { "circle-radius": 4, "circle-stroke-width": 2 },
+        },
+        {
+          id: "exit-label", type: "symbol", source: "exits", minzoom: 10,
+          layout: {
+            "text-field": ["get", "text"], "text-font": ["Noto Sans Bold"],
+            "text-size": ["interpolate", ["linear"], ["zoom"], 10, 12, 16, 15],
+            "text-anchor": "left", "text-offset": [0.9, 0], "text-max-width": 14,
+            "text-pitch-alignment": "viewport", "text-rotation-alignment": "viewport",
+            "symbol-sort-key": 1, "text-padding": 4,
+          },
+          paint: { "text-halo-width": 2.5 },
         },
         {
           id: "nav-label", type: "symbol", source: "navlabel",

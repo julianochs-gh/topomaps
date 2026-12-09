@@ -158,6 +158,30 @@
     setManeuverLabel(r.coords[i], name);
   }
 
+  // Motorway exits along the current route (only those still ahead are shown)
+  let exitList = [], exitRoute = null, exitShownFrom = -1;
+  function setExits(list) {
+    exitList = list;
+    exitShownFrom = -1;
+    renderExits(true);
+  }
+  function renderExits(force) {
+    const src = map.getSource("exits");
+    if (!src) return;
+    const a = state.loc ? state.loc.along : 0;
+    const passed = exitList.filter((x) => x.along <= a - 20).length;
+    if (!force && passed === exitShownFrom) return;
+    exitShownFrom = passed;
+    src.setData(TopoExits.geojson(exitList, a));
+  }
+  function loadExits() {
+    const r = state.route;
+    exitRoute = r;
+    setExits([]);
+    if (!r || !r.cum || (!CAR && r.mode !== "car")) return;
+    TopoExits.forRoute(r, (partial) => { if (state.route === r) setExits(partial); });
+  }
+
   function setDestPin(coord) {
     const src = map.getSource("dest");
     if (!src) return;
@@ -345,6 +369,7 @@
     if (p) {
       if (!CAR && state.navigating) progress(p);
       updateTrafficAhead();
+      if (exitList.length) renderExits(false);
     }
     updateSpeed();
   }
@@ -455,6 +480,7 @@
       state.route = r; state.tracker = new N.Tracker(r);
       setRouteLine(r.coords);
       refreshTraffic();
+      loadExits();
       toast("Route neu berechnet");
     } catch (e) { toast(e.message); }
   }
@@ -477,6 +503,7 @@
       setRouteLine(r.coords);
       renderStops();
       hideCard();
+      loadExits();
       $("s-title").textContent = d.name;
       $("s-sub").textContent = `${N.fmtDist(r.distance)} · ${N.fmtDur(r.duration)}` + (d.sub ? ` · ${d.sub}` : "");
       $("s-fav").setAttribute("aria-pressed", isFav(d) ? "true" : "false");
@@ -616,6 +643,7 @@
     setRouteLine(null);
     setDestPin(null);
     setBackcountry(null);
+    exitRoute = null; setExits([]);
     clearTraffic();
     $("speed").hidden = true;
     $("banner").hidden = true; $("sheet").hidden = true; $("searchbar").hidden = false;
@@ -1013,11 +1041,13 @@
       state.loc = null;
       setRouteLine(coords);
       refreshTraffic();
+      loadExits();
     },
     clearRoute() {
       state.route = null; state.tracker = null; state.loc = null;
       setRouteLine(null);
       clearTraffic();
+      setExits([]);
       $("speed").hidden = true;
     },
     addHistory(name, sub, lon, lat) { addHistory({ name, sub, coord: [lon, lat] }); },

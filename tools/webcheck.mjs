@@ -141,3 +141,20 @@ for (const u of ["https://nominatim.openstreetmap.org/search?q=Kassel&format=jso
   console.log("CAR (2D) max main-thread lag ms:", Math.round(await pg.evaluate(() => window.__lag)), "bearing:", Math.round(await pg.evaluate(() => window.__topo.map.getBearing())));
   await b3.close();
 }
+
+// ---- Motorway exits along a real route (Kassel -> Göttingen) ----
+{
+  const b4 = await chromium.launch();
+  const pg = await (await b4.newContext()).newPage();
+  await pg.goto(base);
+  await pg.waitForTimeout(4000);
+  const res = await pg.evaluate(async () => {
+    try {
+      const r = await TopoNav.route([9.49, 51.31], [9.93, 51.53], "car");
+      const ex = await TopoExits.forRoute(r);
+      return { km: Math.round(r.distance / 1000), n: ex.length, first: ex.slice(0, 6).map((x) => `${Math.round(x.along / 1000)}km ${x.text}`) };
+    } catch (e) { return { error: e.message }; }
+  });
+  console.log("EXITS:", JSON.stringify(res));
+  await b4.close();
+}

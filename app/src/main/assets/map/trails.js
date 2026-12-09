@@ -198,5 +198,5 @@
     }
   }
 
-  window.TopoTrails = { Manager };
+  window.TopoTrails = { Manager, overpass };
 })();
