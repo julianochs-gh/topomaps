@@ -120,8 +120,19 @@ for (const u of ["https://nominatim.openstreetmap.org/search?q=Kassel&format=jso
   });
   warn = 0; samples.clear();
   await pg.waitForTimeout(15000);
-  console.log("CAR warnings in 15s:", warn, "max main-thread lag ms:", Math.round(await pg.evaluate(() => window.__lag)));
+  console.log("CAR warnings in 15s:", warn, "max main-thread lag ms:", Math.round(await pg.evaluate(() => window.__lag)), "bearing:", Math.round(await pg.evaluate(() => window.__topo.map.getBearing())));
   console.log("CAR top messages:", JSON.stringify([...samples.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5)));
   await pg.screenshot({ path: "shot-4-car.png" });
+  await pg.evaluate(() => { const st = JSON.parse(localStorage.getItem("topo.settings.v1") || "{}"); st.nav3d = false; localStorage.setItem("topo.settings.v1", JSON.stringify(st)); });
+  await pg.reload(); await pg.waitForTimeout(6000);
+  await pg.evaluate(() => {
+    const coords = []; for (let i = 0; i < 200; i++) coords.push([9.40 + i * 0.0008, 51.30 + i * 0.0003]);
+    topo.setRoute(coords, null, ["A7"]); topo.setNavigating(true);
+    let i = 0; setInterval(() => { const c = coords[Math.min(i++, 199)]; topo.setLocation(c[0], c[1], 68 + (Math.random() - 0.5) * 8, 14, 6); }, 1000);
+    window.__lag = 0; let last = performance.now();
+    setInterval(() => { const now = performance.now(); window.__lag = Math.max(window.__lag, now - last - 100); last = now; }, 100);
+  });
+  await pg.waitForTimeout(15000);
+  console.log("CAR (2D) max main-thread lag ms:", Math.round(await pg.evaluate(() => window.__lag)), "bearing:", Math.round(await pg.evaluate(() => window.__topo.map.getBearing())));
   await b3.close();
 }

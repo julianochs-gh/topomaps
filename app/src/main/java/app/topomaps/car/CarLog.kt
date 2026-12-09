@@ -21,26 +21,49 @@ object CarLog {
         ctx = context.applicationContext
     }
 
-    @Synchronized
+    private val buffer = ArrayDeque<String>()
+    private var loaded = false
+    private var lastMsg = ""
+    private var repeats = 0
+    private val io = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private val saveScheduled = java.util.concurrent.atomic.AtomicBoolean(false)
+
     fun i(msg: String) = add("I", msg)
 
-    @Synchronized
     fun e(msg: String, t: Throwable? = null) =
         add("E", msg + (t?.let { ": ${it.javaClass.simpleName}: ${it.message}\n" + it.stackTrace.take(6).joinToString("\n") { "  at $it" } } ?: ""))
 
+    /** Never blocks the caller (often the main thread): duplicates are folded, disk writes are batched. */
+    @Synchronized
     private fun add(level: String, msg: String) {
         Log.println(if (level == "E") Log.ERROR else Log.INFO, "TopoCar", msg)
         val c = ctx ?: return
-        val p = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val lines = (p.getString(KEY, "") ?: "").split('\n').filter { it.isNotEmpty() }.toMutableList()
-        lines += "${fmt.format(Date())} $level ${msg.replace("\n", "\n    ")}"
-        val keep = lines.takeLast(MAX)
-        p.edit().putString(KEY, keep.joinToString("\n")).apply()
+        if (msg == lastMsg) { repeats++; return }
+        if (repeats > 0) { buffer.addLast("    (letzte Meldung ${repeats}× wiederholt)"); repeats = 0 }
+        lastMsg = msg
+        if (!loaded) {
+            loaded = true
+            val old = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, "") ?: ""
+            old.split('\n').filter { it.isNotEmpty() }.forEach { buffer.addLast(it) }
+        }
+        buffer.addLast("${fmt.format(Date())} $level ${msg.replace("\n", "\n    ")}")
+        while (buffer.size > MAX) buffer.removeFirst()
+        if (saveScheduled.compareAndSet(false, true)) {
+            io.execute {
+                Thread.sleep(2000)
+                saveScheduled.set(false)
+                val text = synchronized(this) { buffer.joinToString("\n") }
+                c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, text).apply()
+            }
+        }
     }
 
     fun read(context: Context): String =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, "") ?: ""
 
-    fun clear(context: Context) =
+    @Synchronized
+    fun clear(context: Context) {
+        buffer.clear(); lastMsg = ""; repeats = 0
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(KEY).apply()
+    }
 }

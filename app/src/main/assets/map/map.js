@@ -249,6 +249,21 @@
   const anim = { pos: null, bearing: 0, from: null, to: null, fromB: 0, toB: 0, fromZ: null, toZ: null,
     t0: 0, dur: 1000, lastFix: 0, raf: 0, lastFrame: 0, holdUntil: 0 };
   const angDiff = (a, b) => ((b - a + 540) % 360) - 180;
+  function bearingTo(a, b) {
+    const r = Math.PI / 180, y = Math.sin((b[0] - a[0]) * r) * Math.cos(b[1] * r);
+    const x = Math.cos(a[1] * r) * Math.sin(b[1] * r) - Math.sin(a[1] * r) * Math.cos(b[1] * r) * Math.cos((b[0] - a[0]) * r);
+    return (Math.atan2(y, x) / r + 360) % 360;
+  }
+  // Direction of the route ~30 m ahead of the snapped position: steady on straight roads
+  function routeBearing(p) {
+    const r = state.route;
+    if (!r || !r.cum || !p || p.snapped == null) return null;
+    const target = p.along + 30;
+    let j = p.seg + 1;
+    while (j < r.coords.length - 1 && r.cum[j] < target) j++;
+    if (N.haversine(p.snapped, r.coords[j]) < 3) return null;
+    return bearingTo(p.snapped, r.coords[j]);
+  }
 
   function startAnim(coord, bearing) {
     const now = performance.now();
@@ -265,12 +280,12 @@
   function stepAnim(ts) {
     anim.raf = 0;
     if (!state.me || !anim.to) return;
-    const fps = state.navigating ? 24 : 12;
+    const fps = CAR ? (state.navigating ? 15 : 8) : (state.navigating ? 24 : 12);
     if (ts - anim.lastFrame < 1000 / fps) { anim.raf = requestAnimationFrame(stepAnim); return; }
     anim.lastFrame = ts;
     const t = Math.min(1, (ts - anim.t0) / anim.dur);
     const pos = [anim.from[0] + (anim.to[0] - anim.from[0]) * t, anim.from[1] + (anim.to[1] - anim.from[1]) * t];
-    const moved = !anim.pos || N.haversine(anim.pos, pos) > 0.2 || Math.abs(angDiff(anim.bearing, anim.fromB + angDiff(anim.fromB, anim.toB) * t)) > 0.3;
+    const moved = !anim.pos || N.haversine(anim.pos, pos) > 0.3 || Math.abs(angDiff(anim.bearing, anim.fromB + angDiff(anim.fromB, anim.toB) * t)) > 0.5;
     anim.pos = pos;
     anim.bearing = (anim.fromB + angDiff(anim.fromB, anim.toB) * t + 360) % 360;
     if (moved) {
@@ -287,19 +302,28 @@
 
   function onLocation(coord, bearing, speed, acc) {
     const prev = state.me;
-    let b = bearing;
-    if ((b == null || isNaN(b) || (speed != null && speed < 1)) && prev) b = prev.bearing;
-    state.me = { coord, bearing: b || 0, speed, acc };
-    drawMe();
-    if (state.firstFix) { state.firstFix = false; anim.pos = coord; anim.bearing = b || 0; camera(true); }
-    else startAnim(coord, b || 0);
+    let p = null;
     if (state.tracker) {
-      const p = state.tracker.update(coord);
-      if (p) {
-        state.loc = p;
-        if (!CAR && state.navigating) progress(p);
-        updateTrafficAhead();
-      }
+      p = state.tracker.update(coord);
+      if (p) state.loc = p;
+    }
+    // Heading: route direction while on the route, otherwise a smoothed GPS heading
+    let b = prev ? prev.bearing : 0;
+    const moving = speed == null || isNaN(speed) || speed > 2;
+    const onRoute = state.navigating && p && p.snapped && N.haversine(coord, p.snapped) < 25;
+    const rb = onRoute ? routeBearing(p) : null;
+    if (rb != null) b = rb;
+    else if (bearing != null && !isNaN(bearing) && moving) b = prev ? (prev.bearing + angDiff(prev.bearing, bearing) * 0.35 + 360) % 360 : bearing;
+    if (prev && Math.abs(angDiff(prev.bearing, b)) < 2) b = prev.bearing; // ignore jitter
+    // Show the arrow on the route line instead of jumping around it
+    const shown = onRoute ? p.snapped : coord;
+    state.me = { coord: shown, raw: coord, bearing: b, speed, acc };
+    drawMe();
+    if (state.firstFix) { state.firstFix = false; anim.pos = shown; anim.bearing = b; camera(true); }
+    else startAnim(shown, b);
+    if (p) {
+      if (!CAR && state.navigating) progress(p);
+      updateTrafficAhead();
     }
     updateSpeed();
   }
@@ -403,7 +427,7 @@
   async function reroute() {
     if (!state.me || !state.dest) return;
     try {
-      const r = await N.route(state.me.coord, state.dest.coord, state.route ? state.route.mode : settings.travelMode);
+      const r = await N.route(state.me.raw || state.me.coord, state.dest.coord, state.route ? state.route.mode : settings.travelMode);
       state.route = r; state.tracker = new N.Tracker(r);
       setRouteLine(r.coords);
       refreshTraffic();
@@ -557,7 +581,7 @@
     $("s-mode").hidden = true;
     $("s-fav").hidden = true;
     setFollow(true);
-    if (state.me) onLocation(state.me.coord, state.me.bearing, state.me.speed, state.me.acc);
+    if (state.me) onLocation(state.me.raw || state.me.coord, state.me.bearing, state.me.speed, state.me.acc);
   }
 
   function stopNav() {
@@ -587,7 +611,11 @@
       if (seq !== searchSeq) return;
       ul.innerHTML = "";
       if (!res.length) { ul.innerHTML = '<li class="r-empty">Nichts gefunden</li>'; return; }
+      const seen = new Set();
       for (const r of res) {
+        const key = (r.name + "|" + r.sub).toLowerCase();
+        if (seen.has(key)) continue;
+        seen.add(key);
         const li = document.createElement("li");
         const a = document.createElement("div"); a.className = "r-name"; a.textContent = r.name;
         const b = document.createElement("div"); b.className = "r-sub"; b.textContent = r.sub;
