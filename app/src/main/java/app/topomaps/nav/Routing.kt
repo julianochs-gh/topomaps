@@ -219,22 +219,26 @@ object Router {
             val deg = off / 111320.0
             LngLat(mid.lon + px * deg / Math.cos(Math.toRadians(mid.lat)), mid.lat + py * deg)
         }
-        val found = java.util.Collections.synchronizedList(ArrayList<Route>())
-        val threads = vias.map { v ->
-            Thread {
-                try { fetch(listOf(from, v, to), bearing, false, true).firstOrNull()?.let { found += it } } catch (_: Exception) { }
-            }.also { it.start() }
-        }
-        val until = System.currentTimeMillis() + 9000
-        threads.forEach { it.join(maxOf(1L, until - System.currentTimeMillis())) }
+        // two at a time (the public server throttles bursts), stop once two good ones are found
         val out = ArrayList(main)
-        for (c in found.sortedBy { it.duration }) {
+        for (pair in vias.chunked(2)) {
             if (out.size >= 3) break
-            if (c.duration > best.duration * 1.5 || c.distance > best.distance * 1.6) continue
-            if (out.any { shared(c, it) > 0.8 }) continue
-            out += c
+            val found = java.util.Collections.synchronizedList(ArrayList<Route>())
+            val threads = pair.map { v ->
+                Thread {
+                    try { fetch(listOf(from, v, to), bearing, false, true).firstOrNull()?.let { found += it } } catch (_: Exception) { }
+                }.also { it.start() }
+            }
+            val until = System.currentTimeMillis() + 9000
+            threads.forEach { it.join(maxOf(1L, until - System.currentTimeMillis())) }
+            for (c in found.toList().sortedBy { it.duration }) {
+                if (out.size >= 3) break
+                if (c.duration > best.duration * 1.5 || c.distance > best.distance * 1.6) continue
+                if (out.any { shared(c, it) > 0.8 }) continue
+                out += c
+            }
         }
-        return out.drop(1)
+        return out.drop(1).sortedBy { it.duration }
     }
 
     /** Share of [a]'s length that runs along [b] (coarse grid match, ~80 m). */

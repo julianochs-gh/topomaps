@@ -212,7 +212,7 @@
       base += "&radiuses=" + ["60", ...pts.slice(1).map(() => "unlimited")].join(";");
     }
     const tmo = opts.via ? 9000 : 20000; // a hanging request must never block the planner
-    let r = mode === "car" ? await fetchT(base + "&annotations=maxspeed", tmo).catch(() => null) : null;
+    let r = mode === "car" ? await fetchT(base + "&annotations=maxspeed", tmo).catch((e) => { if (opts.via) throw e; return null; }) : null;
     if (!r || !r.ok) r = await fetchT(base, tmo); // server without maxspeed support
     if (!r.ok) throw new Error("Routing fehlgeschlagen (" + r.status + ")");
     const j = await r.json();
@@ -246,16 +246,20 @@
       const deg = off / 111320;
       return [m[0] + (px * deg) / Math.cos(m[1] * Math.PI / 180), m[1] + py * deg];
     });
-    const got = await Promise.all(vias.map((v) => route([from, v, to], mode, { bearing: opts.bearing, via: true }).catch(() => null)));
+    // two at a time (the public server throttles bursts), stop once two good ones are found
     const out = [];
-    for (const r of got.filter(Boolean).sort((a, b) => a.duration - b.duration)) {
-      if (out.length >= 2) break;
-      if (r.duration > best.duration * 1.5 || r.distance > best.distance * 1.6) continue;
-      if ([best, ...out].some((o) => shared(r, o) > 0.8)) continue;
+    const take = (r) => {
+      if (!r || out.length >= 2) return;
+      if (r.duration > best.duration * 1.5 || r.distance > best.distance * 1.6) return;
+      if ([best, ...out].some((o) => shared(r, o) > 0.8)) return;
       r.waypoints = best.waypoints;
       out.push(r);
+    };
+    for (let i = 0; i < vias.length && out.length < 2; i += 2) {
+      const pair = await Promise.all(vias.slice(i, i + 2).map((v) => route([from, v, to], mode, { bearing: opts.bearing, via: true }).catch(() => null)));
+      pair.filter(Boolean).sort((a, b) => a.duration - b.duration).forEach(take);
     }
-    return out;
+    return out.sort((a, b) => a.duration - b.duration);
   }
 
   // Share of a's length that runs along b (coarse grid match, ~80 m)
