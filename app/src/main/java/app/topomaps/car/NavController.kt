@@ -126,6 +126,19 @@ class NavController(
         renderer.setRoute(r)
         renderer.setStops(stops)
         renderer.fitRoute()
+        if (all.size == 1 && via.isEmpty()) {
+            // alternatives arrive a moment later; the main route is usable right away
+            scope.launch {
+                val extra = try {
+                    withContext(Dispatchers.IO) { Router.detours(from, target.coord, r) }
+                } catch (e: Exception) { emptyList() }
+                if (extra.isNotEmpty() && route === r && !navigating) {
+                    alternatives = listOf(r) + extra
+                    renderer.setAlternatives(alternatives, altIndex)
+                    notifyListeners()
+                }
+            }
+        }
         return r
     }
 

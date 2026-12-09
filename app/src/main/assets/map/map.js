@@ -650,6 +650,11 @@
       const r = await N.route(pts, settings.travelMode || "car", { alternatives: true });
       state.alts = [r, ...(r.alternatives || [])];
       state.altIdx = 0;
+      if (r.moreAlternatives) r.moreAlternatives.then((more) => {
+        if (!more.length || state.navigating || !state.alts || state.alts[0] !== r) return;
+        state.alts = [r, ...more];
+        renderAlts();
+      });
       state.route = r;
       state.tracker = null;
       setRouteLine(r.coords);

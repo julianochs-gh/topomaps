@@ -211,8 +211,9 @@
       base += "&bearings=" + [`${Math.round((opts.bearing + 360) % 360)},45`, ...pts.slice(1).map(() => "")].join(";");
       base += "&radiuses=" + ["60", ...pts.slice(1).map(() => "unlimited")].join(";");
     }
-    let r = mode === "car" ? await fetch(base + "&annotations=maxspeed") : null;
-    if (!r || !r.ok) r = await fetch(base); // server without maxspeed support
+    const tmo = opts.via ? 9000 : 20000; // a hanging request must never block the planner
+    let r = mode === "car" ? await fetchT(base + "&annotations=maxspeed", tmo).catch(() => null) : null;
+    if (!r || !r.ok) r = await fetchT(base, tmo); // server without maxspeed support
     if (!r.ok) throw new Error("Routing fehlgeschlagen (" + r.status + ")");
     const j = await r.json();
     if (j.code !== "Ok" || !j.routes.length) throw new Error("Keine Route gefunden");
@@ -223,9 +224,8 @@
       const a = prepare(rt); a.mode = mode; a.waypoints = out.waypoints; return a;
     });
     if (opts.via) out.steps = out.steps.filter((st, i) => !(st.type === "arrive" && st.last === false) && !(st.type === "depart" && i > 0));
-    if (alts && !out.alternatives.length) {
-      try { out.alternatives = await detours(pts[0], pts[1], mode, out, opts); } catch (e) { /* main route is enough */ }
-    }
+    // Server sent none: detours are computed in the background (out.moreAlternatives)
+    if (alts && !out.alternatives.length) out.moreAlternatives = detours(pts[0], pts[1], mode, out, opts).catch(() => []);
     return out;
   }
 

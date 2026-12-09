@@ -203,14 +203,15 @@ object Router {
 
     /** Main route first; with [alternatives] (only between two points) up to two more. */
     fun routes(points: List<LngLat>, bearing: Float? = null, alternatives: Boolean = false): List<Route> {
-        val main = fetch(points, bearing, alternatives && points.size == 2, false)
-        if (!alternatives || points.size != 2 || main.size > 1) return main
-        // The server returns no alternatives: probe detours through points left/right of the main route
-        val best = main[0]
-        val from = points[0]; val to = points[1]
+        return fetch(points, bearing, alternatives && points.size == 2, false)
+    }
+
+    /** The server returns no alternatives: probe detours through points left/right of the main route. */
+    fun detours(from: LngLat, to: LngLat, best: Route, bearing: Float? = null): List<Route> {
+        val main = listOf(best)
         val d = Geo.dist(from, to)
         val dx = (to.lon - from.lon) * Math.cos(Math.toRadians((from.lat + to.lat) / 2)); val dy = to.lat - from.lat
-        val len = Math.hypot(dx, dy).takeIf { it > 0 } ?: return main
+        val len = Math.hypot(dx, dy).takeIf { it > 0 } ?: return emptyList()
         val px = -dy / len; val py = dx / len // unit perpendicular (in "metric degrees")
         val vias = listOf(0.5 to 0.22, 0.5 to -0.22, 0.33 to 0.18, 0.33 to -0.18, 0.67 to 0.18, 0.67 to -0.18).map { (f, k) ->
             val mid = best.coords[((best.coords.size - 1) * f).toInt()]
@@ -224,7 +225,8 @@ object Router {
                 try { fetch(listOf(from, v, to), bearing, false, true).firstOrNull()?.let { found += it } } catch (_: Exception) { }
             }.also { it.start() }
         }
-        threads.forEach { it.join(12000) }
+        val until = System.currentTimeMillis() + 9000
+        threads.forEach { it.join(maxOf(1L, until - System.currentTimeMillis())) }
         val out = ArrayList(main)
         for (c in found.sortedBy { it.duration }) {
             if (out.size >= 3) break
@@ -232,7 +234,7 @@ object Router {
             if (out.any { shared(c, it) > 0.8 }) continue
             out += c
         }
-        return out
+        return out.drop(1)
     }
 
     /** Share of [a]'s length that runs along [b] (coarse grid match, ~80 m). */
