@@ -112,7 +112,7 @@ for (const u of ["https://nominatim.openstreetmap.org/search?q=Kassel&format=jso
   await pg.waitForTimeout(7000);
   try {
     await pg.click("#q"); await pg.fill("#q", "Göttingen"); await pg.press("#q", "Enter");
-    await pg.waitForTimeout(4000);
+    await pg.waitForFunction(() => document.querySelector("#results li:not(.r-empty):not(.r-head)"), null, { timeout: 40000 });
     await pg.click("#results li.r-item, #results li:not(.r-empty):not(.r-head)");
     await pg.waitForTimeout(9000);
     console.log("ALT count:", await pg.evaluate(() => (window.__topo.state.alts || []).length),
