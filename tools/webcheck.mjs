@@ -133,6 +133,11 @@ for (const u of ["https://nominatim.openstreetmap.org/search?q=Kassel&format=jso
     setInterval(() => { const now = performance.now(); window.__lag = Math.max(window.__lag, now - last - 100); last = now; }, 100);
   });
   await pg.waitForTimeout(15000);
+  console.log("CAR pitch nav3d=off:", Math.round(await pg.evaluate(() => window.__topo.map.getPitch())));
+  await pg.evaluate(() => topo.toggle3d()); await pg.waitForTimeout(1500);
+  console.log("CAR pitch after toggle (3D on):", Math.round(await pg.evaluate(() => window.__topo.map.getPitch())));
+  await pg.evaluate(() => topo.toggle3d()); await pg.waitForTimeout(1500);
+  console.log("CAR pitch after toggle (3D off):", Math.round(await pg.evaluate(() => window.__topo.map.getPitch())));
   console.log("CAR (2D) max main-thread lag ms:", Math.round(await pg.evaluate(() => window.__lag)), "bearing:", Math.round(await pg.evaluate(() => window.__topo.map.getBearing())));
   await b3.close();
 }

@@ -104,7 +104,8 @@
   function applyTerrain() {
     const on = want3d();
     const b = $("btn-3d");
-    if (b) b.setAttribute("aria-pressed", on ? "true" : "false");
+    if (b && state.navigating) { b.setAttribute("aria-pressed", settings.nav3d ? "true" : "false"); }
+    if (b && !state.navigating) b.setAttribute("aria-pressed", on ? "true" : "false");
     if (!state.styleReady) return;
     try {
       map.setTerrain(on ? { source: "dem", exaggeration: settings.exaggeration } : null);
@@ -112,7 +113,7 @@
   }
 
   function targetPitch() {
-    if (state.navigating) return settings.nav3d ? settings.navPitch : 40;
+    if (state.navigating) return settings.nav3d ? settings.navPitch : 0; // 3D off = top-down view
     return state.view3d ? settings.browsePitch : 0;
   }
 
@@ -682,7 +683,7 @@
     applyUiTheme();
     applyTerrain();
     applyOverlays();
-    if (state.follow) camera(false);
+    if (state.follow) camera(true);
     else if (want3d()) map.easeTo({ pitch: targetPitch(), duration: 300 });
   }
 
