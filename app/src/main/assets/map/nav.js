@@ -105,9 +105,31 @@
   }
 
   // Photon first (fast, typo-tolerant); Nominatim as fallback when Photon is slow or failing
-  async function geocode(q, near) {
-    try { return await geocodePhoton(q, near); }
-    catch (e) {
+  // Both services are hedged: Photon starts at once, Nominatim joins if Photon has not answered
+  // within 1.2 s; the first useful answer wins. Typing suggestions (live) use Photon only.
+  const geoCache = new Map();
+  async function geocode(q, near, opts) {
+    opts = opts || {};
+    const key = q.trim().toLowerCase() + "|" + (near ? near.map((v) => v.toFixed(1)).join(",") : "");
+    if (geoCache.has(key)) return geoCache.get(key);
+    let res;
+    if (opts.live) res = await geocodePhoton(q, near, opts.signal);
+    else {
+      res = await new Promise((resolve, reject) => {
+        let pending = 2, done = false, lastErr = null, nomStarted = false;
+        const ok = (r) => { if (done) return; if (r.length || pending === 1) { done = true; resolve(r); } else { pending--; startNom(); } };
+        const fail = (e) => { if (done) return; lastErr = e; if (--pending <= 0) reject(lastErr); else startNom(); };
+        const startNom = () => { if (nomStarted) return; nomStarted = true; geocodeNominatim(q, near).then(ok, fail); };
+        geocodePhoton(q, near).then(ok, fail);
+        setTimeout(startNom, 1200);
+      });
+    }
+    if (res.length) { geoCache.set(key, res); if (geoCache.size > 60) geoCache.delete(geoCache.keys().next().value); }
+    return res;
+  }
+
+  async function geocodeNominatim(q, near) {
+    {
       const u = new URL(NOMINATIM + "search");
       u.searchParams.set("q", q);
       u.searchParams.set("format", "jsonv2");
@@ -121,13 +143,13 @@
     }
   }
 
-  async function geocodePhoton(q, near) {
+  async function geocodePhoton(q, near, signal) {
     const u = new URL(GEOCODER);
     u.searchParams.set("q", q);
     u.searchParams.set("limit", "8");
     u.searchParams.set("lang", "de");
     if (near) { u.searchParams.set("lat", near[1].toFixed(5)); u.searchParams.set("lon", near[0].toFixed(5)); }
-    const r = await fetchT(u, 5000);
+    const r = signal ? await fetch(u, { signal }) : await fetchT(u, 8000);
     if (!r.ok) throw new Error("Suche fehlgeschlagen (" + r.status + ")");
     const j = await r.json();
     return j.features.map(placeFromFeature);
@@ -209,25 +231,27 @@
 
   // The routing server sends no alternatives: probe detours through points left/right of the main route
   async function detours(from, to, mode, best, opts) {
-    const mid = best.coords[Math.floor(best.coords.length / 2)];
     const d = haversine(from, to);
     const c = Math.cos(((from[1] + to[1]) / 2) * Math.PI / 180);
     const dx = (to[0] - from[0]) * c, dy = to[1] - from[1];
     const len = Math.hypot(dx, dy);
     if (!len) return [];
     const px = -dy / len, py = dx / len;
-    const vias = [0.12, -0.12, 0.25, -0.25].map((k) => {
+    // points on the main route at 1/3, 1/2, 2/3, pushed sideways
+    const at = (f) => best.coords[Math.floor((best.coords.length - 1) * f)];
+    const vias = [[0.5, 0.22], [0.5, -0.22], [0.33, 0.18], [0.33, -0.18], [0.67, 0.18], [0.67, -0.18]].map(([f, k]) => {
+      const m = at(f);
       let off = Math.max(-40000, Math.min(40000, d * k));
-      if (Math.abs(off) < 1500) off = Math.sign(off) * 1500;
+      if (Math.abs(off) < 2000) off = Math.sign(off) * 2000;
       const deg = off / 111320;
-      return [mid[0] + (px * deg) / Math.cos(mid[1] * Math.PI / 180), mid[1] + py * deg];
+      return [m[0] + (px * deg) / Math.cos(m[1] * Math.PI / 180), m[1] + py * deg];
     });
     const got = await Promise.all(vias.map((v) => route([from, v, to], mode, { bearing: opts.bearing, via: true }).catch(() => null)));
     const out = [];
     for (const r of got.filter(Boolean).sort((a, b) => a.duration - b.duration)) {
       if (out.length >= 2) break;
-      if (r.duration > best.duration * 1.45 || r.distance > best.distance * 1.6) continue;
-      if ([best, ...out].some((o) => shared(r, o) > 0.75)) continue;
+      if (r.duration > best.duration * 1.5 || r.distance > best.distance * 1.6) continue;
+      if ([best, ...out].some((o) => shared(r, o) > 0.8)) continue;
       r.waypoints = best.waypoints;
       out.push(r);
     }

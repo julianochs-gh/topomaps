@@ -149,6 +149,29 @@ for (const u of ["https://nominatim.openstreetmap.org/search?q=Kassel&format=jso
   await b6.close();
 }
 
+// ---- Alternatives in both directions + search timing ----
+{
+  const b7 = await chromium.launch();
+  const pg = await (await b7.newContext()).newPage();
+  await pg.goto(base);
+  await pg.waitForTimeout(3000);
+  const res = await pg.evaluate(async () => {
+    const out = {};
+    for (const [k, a, b] of [["KS-GOE", [9.4467, 51.3127], [9.9349, 51.5413]], ["GOE-KS", [9.9349, 51.5413], [9.4797, 51.3155]], ["Munich-Salzburg", [11.575, 48.137], [13.045, 47.809]]]) {
+      const t = performance.now();
+      try { const r = await TopoNav.route(a, b, "car", { alternatives: true }); out[k] = [Math.round(r.duration / 60), ...r.alternatives.map((x) => Math.round(x.duration / 60))].join("/") + " min in " + Math.round(performance.now() - t) + " ms"; }
+      catch (e) { out[k] = e.message; }
+    }
+    for (const q of ["Wiesenstraße 5 Kassel", "Göttingen Bahnhof"]) {
+      const t = performance.now();
+      try { const r = await TopoNav.geocode(q, [9.48, 51.31]); out[q] = r.length + " results in " + Math.round(performance.now() - t) + " ms"; } catch (e) { out[q] = e.message; }
+    }
+    return out;
+  });
+  console.log("ALTS+GEO:", JSON.stringify(res));
+  await b7.close();
+}
+
 // ---- Car mode: simulate driving, count console noise and main-thread lag ----
 {
   const b3 = await chromium.launch();

@@ -962,14 +962,17 @@
   }
 
   // ---------------- Search UI ----------------
-  let searchSeq = 0;
-  async function search(q) {
+  let searchSeq = 0, liveAbort = null;
+  async function search(q, live) {
     const seq = ++searchSeq;
+    if (liveAbort) { liveAbort.abort(); liveAbort = null; }
     const ul = $("results");
     ul.hidden = false;
-    ul.innerHTML = '<li class="r-empty">Suche …</li>';
+    if (!live || !ul.querySelector(".r-name")) ul.innerHTML = '<li class="r-empty">Suche …</li>';
+    let signal;
+    if (live) { liveAbort = new AbortController(); signal = liveAbort.signal; }
     try {
-      const res = await N.geocode(q, state.me ? state.me.coord : map.getCenter().toArray());
+      const res = await N.geocode(q, state.me ? state.me.coord : map.getCenter().toArray(), { live, signal });
       if (seq !== searchSeq) return;
       ul.innerHTML = "";
       if (!res.length) { ul.innerHTML = '<li class="r-empty">Nichts gefunden</li>'; return; }
@@ -986,6 +989,7 @@
         ul.appendChild(li);
       }
     } catch (e) {
+      if (live || seq !== searchSeq) return; // suggestions failing quietly; Enter does the full search
       ul.innerHTML = ""; const li = document.createElement("li"); li.className = "r-empty"; li.textContent = e.message; ul.appendChild(li);
     }
   }
@@ -1175,9 +1179,15 @@
   // ---------------- Phone wiring ----------------
   if (!CAR) {
     $("searchbar").addEventListener("submit", (e) => { e.preventDefault(); const q = $("q").value.trim(); if (q) search(q); });
+    let typeT = null;
     $("q").addEventListener("input", () => {
       $("clear").hidden = !$("q").value;
-      if (!$("q").value) renderPlaces(); else $("results").hidden = true;
+      clearTimeout(typeT);
+      const q = $("q").value.trim();
+      if (!q) { searchSeq++; renderPlaces(); return; }
+      // results while typing (Photon is made for this)
+      if (q.length >= 3) typeT = setTimeout(() => search(q, true), 300);
+      else $("results").hidden = true;
     });
     $("q").addEventListener("focus", () => { if (!$("q").value) renderPlaces(); });
     $("s-save").addEventListener("click", saveCurrentRoute);

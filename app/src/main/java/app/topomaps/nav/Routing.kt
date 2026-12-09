@@ -130,8 +130,23 @@ object Http {
 object Geocoder {
     private const val URL_BASE = "https://photon.komoot.io/api/"
 
-    fun search(q: String, near: LngLat?): List<Place> =
-        try { searchPhoton(q, near) } catch (e: Exception) { searchNominatim(q, near) }
+    /** Photon at once, Nominatim joins after 1.2 s if Photon has not answered; first useful answer wins. */
+    fun search(q: String, near: LngLat?): List<Place> {
+        val results = java.util.concurrent.LinkedBlockingQueue<Result<List<Place>>>()
+        Thread { results.put(runCatching { searchPhoton(q, near) }) }.start()
+        var first = results.poll(1200, java.util.concurrent.TimeUnit.MILLISECONDS)
+        if (first != null && first.getOrNull()?.isNotEmpty() == true) return first.getOrThrow()
+        Thread { results.put(runCatching { searchNominatim(q, near) }) }.start()
+        var waiting = if (first == null) 2 else 1
+        var fallback: Result<List<Place>>? = first
+        while (waiting > 0) {
+            val r = results.poll(10, java.util.concurrent.TimeUnit.SECONDS) ?: break
+            waiting--
+            if (r.getOrNull()?.isNotEmpty() == true) return r.getOrThrow()
+            if (fallback == null || fallback.isFailure) fallback = r
+        }
+        return fallback?.getOrThrow() ?: throw RuntimeException("Suche nicht erreichbar")
+    }
 
     private fun searchNominatim(q: String, near: LngLat?): List<Place> {
         val sb = StringBuilder("https://nominatim.openstreetmap.org/search?format=jsonv2&limit=8&addressdetails=1&accept-language=de&q=")
@@ -193,13 +208,13 @@ object Router {
         // The server returns no alternatives: probe detours through points left/right of the main route
         val best = main[0]
         val from = points[0]; val to = points[1]
-        val mid = best.coords[best.coords.size / 2]
         val d = Geo.dist(from, to)
         val dx = (to.lon - from.lon) * Math.cos(Math.toRadians((from.lat + to.lat) / 2)); val dy = to.lat - from.lat
         val len = Math.hypot(dx, dy).takeIf { it > 0 } ?: return main
         val px = -dy / len; val py = dx / len // unit perpendicular (in "metric degrees")
-        val vias = listOf(0.12, -0.12, 0.25, -0.25).map { k ->
-            val off = (d * k).coerceIn(-40000.0, 40000.0).let { if (Math.abs(it) < 1500) Math.signum(it) * 1500 else it }
+        val vias = listOf(0.5 to 0.22, 0.5 to -0.22, 0.33 to 0.18, 0.33 to -0.18, 0.67 to 0.18, 0.67 to -0.18).map { (f, k) ->
+            val mid = best.coords[((best.coords.size - 1) * f).toInt()]
+            val off = (d * k).coerceIn(-40000.0, 40000.0).let { if (Math.abs(it) < 2000) Math.signum(it) * 2000 else it }
             val deg = off / 111320.0
             LngLat(mid.lon + px * deg / Math.cos(Math.toRadians(mid.lat)), mid.lat + py * deg)
         }
@@ -213,8 +228,8 @@ object Router {
         val out = ArrayList(main)
         for (c in found.sortedBy { it.duration }) {
             if (out.size >= 3) break
-            if (c.duration > best.duration * 1.45 || c.distance > best.distance * 1.6) continue
-            if (out.any { shared(c, it) > 0.75 }) continue
+            if (c.duration > best.duration * 1.5 || c.distance > best.distance * 1.6) continue
+            if (out.any { shared(c, it) > 0.8 }) continue
             out += c
         }
         return out
