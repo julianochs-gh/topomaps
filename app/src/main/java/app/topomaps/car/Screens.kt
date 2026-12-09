@@ -151,11 +151,20 @@ class SearchScreen(car: CarContext, nav: NavController) : NavScreen(car, nav) {
             b.setLoading(true)
         } else if (results.isEmpty() && message == null) {
             // No query yet: favourites first, then recent destinations
+            // No query yet: saved routes, then favourites, then recent destinations (6 rows max)
             val list = ItemList.Builder().setNoItemsMessage("Ziel eingeben oder sprechen")
-            val favs = nav.favorites.take(6)
-            val recent = nav.history.filter { h -> favs.none { it.coord == h.coord } }.take(6 - favs.size.coerceAtMost(5))
+            var room = 6
+            nav.savedRoutes.take(3).forEach { r ->
+                val row = Row.Builder().setTitle(r.name).setImage(CarUi.buttonIcon(carContext, R.drawable.ic_bookmark))
+                    .addText(r.points.joinToString(" → ") { it?.name ?: "Mein Standort" })
+                    .setOnClickListener { screenManager.push(RoutePreviewScreen(carContext, nav, r.points.last() ?: return@setOnClickListener, r)) }
+                list.addItem(row.build()); room--
+            }
+            val favs = nav.favorites.take(room.coerceAtLeast(0))
             favs.forEach { list.addItem(placeRow(it, R.drawable.ic_star)) }
-            recent.forEach { list.addItem(placeRow(it, R.drawable.ic_history)) }
+            room -= favs.size
+            nav.history.filter { h -> favs.none { it.coord == h.coord } }.take(room.coerceAtLeast(0))
+                .forEach { list.addItem(placeRow(it, R.drawable.ic_history)) }
             b.setItemList(list.build())
         } else {
             val list = ItemList.Builder()
@@ -173,14 +182,17 @@ class SearchScreen(car: CarContext, nav: NavController) : NavScreen(car, nav) {
 }
 
 /** Shows the computed route and lets the driver start guidance. */
-class RoutePreviewScreen(car: CarContext, nav: NavController, private val place: Place) : NavScreen(car, nav) {
+class RoutePreviewScreen(
+    car: CarContext, nav: NavController, private val place: Place,
+    private val plan: app.topomaps.nav.SavedRoute? = null,
+) : NavScreen(car, nav) {
     private var route: Route? = null
     private var error: String? = null
 
     init {
         lifecycleScope.launch {
             try {
-                route = nav.preview(place)
+                route = if (plan != null) nav.previewPlan(plan.points) else nav.preview(place)
             } catch (e: Exception) {
                 error = e.message ?: "Routing fehlgeschlagen"
                 CarToast.makeText(carContext, error!!, CarToast.LENGTH_LONG).show()
@@ -196,7 +208,7 @@ class RoutePreviewScreen(car: CarContext, nav: NavController, private val place:
 
     override fun onGetTemplate(): Template {
         val b = RoutePreviewNavigationTemplate.Builder()
-            .setTitle(place.name)
+            .setTitle(plan?.name ?: place.name)
             .setHeaderAction(Action.BACK)
             .setMapActionStrip(mapActions())
             .setPanModeListener { }

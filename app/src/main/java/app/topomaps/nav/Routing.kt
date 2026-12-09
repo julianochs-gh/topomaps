@@ -17,12 +17,16 @@ data class LngLat(val lon: Double, val lat: Double)
 
 data class Place(val name: String, val sub: String, val coord: LngLat)
 
+/** A saved route from the phone: points in order; a null place means "my location". */
+data class SavedRoute(val name: String, val points: List<Place?>)
+
 data class RouteStep(
     val type: String,
     val modifier: String?,
     val exit: Int?,
     val name: String,
     val exits: String = "",
+    val last: Boolean = true,
     val duration: Double,
     val at: Double,            // distance along route of the maneuver (m)
     val coord: LngLat,
@@ -136,10 +140,12 @@ object Geocoder {
 object Router {
     private const val URL_BASE = "https://routing.openstreetmap.de/routed-car/route/v1/driving/"
 
-    fun route(from: LngLat, to: LngLat): Route {
-        val url = URL_BASE + String.format(
-            Locale.US, "%.6f,%.6f;%.6f,%.6f", from.lon, from.lat, to.lon, to.lat
-        ) + "?overview=full&geometries=geojson&steps=true&alternatives=false"
+    fun route(from: LngLat, to: LngLat): Route = route(listOf(from, to))
+
+    /** Route through all points in order (start, stops…, destination). */
+    fun route(points: List<LngLat>): Route {
+        val url = URL_BASE + points.joinToString(";") { String.format(Locale.US, "%.6f,%.6f", it.lon, it.lat) } +
+            "?overview=full&geometries=geojson&steps=true&alternatives=false"
         val j = try {
             Http.getJson("$url&annotations=maxspeed")
         } catch (e: Exception) {
@@ -206,6 +212,7 @@ object Router {
                     exit = if (m.has("exit")) m.optInt("exit") else null,
                     name = name,
                     exits = st.optString("exits"),
+                    last = l == legs.length() - 1,
                     duration = st.optDouble("duration", 0.0),
                     at = cum[best],
                     coord = loc,
@@ -279,7 +286,7 @@ object Instructions {
         val dir = MOD[s.modifier] ?: ""
         return when (s.type) {
             "depart" -> if (s.name.isNotEmpty()) "Losfahren auf ${s.name}" else "Losfahren"
-            "arrive" -> "Ziel erreicht"
+            "arrive" -> if (s.last) "Ziel erreicht" else "Zwischenstopp erreicht"
             "roundabout", "rotary", "roundabout turn" ->
                 if (s.exit != null) "Im Kreisverkehr ${s.exit}. Ausfahrt nehmen$onto" else "In den Kreisverkehr$onto"
             "exit roundabout", "exit rotary" -> "Kreisverkehr verlassen$onto"

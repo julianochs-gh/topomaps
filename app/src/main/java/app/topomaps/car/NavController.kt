@@ -13,6 +13,7 @@ import app.topomaps.nav.Place
 import app.topomaps.nav.Progress
 import app.topomaps.nav.Route
 import app.topomaps.nav.Router
+import app.topomaps.nav.SavedRoute
 import app.topomaps.nav.Tracker
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -38,6 +39,11 @@ class NavController(
     var favorites: List<Place> = emptyList()
         private set
     var history: List<Place> = emptyList()
+        private set
+    var savedRoutes: List<SavedRoute> = emptyList()
+        private set
+    /** Stops still ahead (between here and [dest]). */
+    var stops: MutableList<Place> = ArrayList()
         private set
 
     private var tracker: Tracker? = null
@@ -76,17 +82,29 @@ class NavController(
     fun here(): LngLat? = LocationHub.location.value?.let { LngLat(it.longitude, it.latitude) }
 
     /** Computes a route to [place] and shows it on the map. */
-    suspend fun preview(place: Place): Route {
+    suspend fun preview(place: Place): Route = previewPlan(listOf(null, place), addToHistory = true)
+
+    /**
+     * Route through a plan. null entries mean "my location". In the car we always drive from
+     * here: a different start simply becomes the first stop.
+     */
+    suspend fun previewPlan(points: List<Place?>, addToHistory: Boolean = false): Route {
         val from = here() ?: throw IllegalStateException("Noch kein GPS-Standort")
+        val places = points.filterNotNull()
+        if (places.isEmpty()) throw IllegalStateException("Route ohne Ziel")
+        val target = places.last()
+        val via = places.dropLast(1)
         val r = try {
-            withContext(Dispatchers.IO) { Router.route(from, place.coord) }
+            withContext(Dispatchers.IO) { Router.route(listOf(from) + via.map { it.coord } + target.coord) }
         } catch (e: Exception) {
             CarLog.e("Routing fehlgeschlagen", e); throw e
         }
         route = r
-        dest = place
-        renderer.addHistory(place)
+        dest = target
+        stops = via.toMutableList()
+        if (addToHistory) renderer.addHistory(target)
         renderer.setRoute(r)
+        renderer.setStops(stops)
         renderer.fitRoute()
         return r
     }
@@ -95,6 +113,8 @@ class NavController(
         if (navigating) return
         route = null
         dest = null
+        stops = ArrayList()
+        renderer.setStops(stops)
         renderer.clearRoute()
         renderer.recenter()
         notifyListeners()
@@ -119,6 +139,8 @@ class NavController(
         tracker = null
         progress = null
         labelledStep = null
+        stops = ArrayList()
+        renderer.setStops(stops)
         renderer.setManeuverLabel(null, "")
         renderer.clearRoute()
         renderer.setNavigating(false)
@@ -140,6 +162,21 @@ class NavController(
             val o = org.json.JSONObject(json)
             favorites = list(o.optJSONArray("fav"))
             history = list(o.optJSONArray("hist"))
+            val rs = o.optJSONArray("routes")
+            val out = ArrayList<SavedRoute>()
+            if (rs != null) for (i in 0 until rs.length()) {
+                val r = rs.optJSONObject(i) ?: continue
+                val pts = r.optJSONArray("points") ?: continue
+                val list = ArrayList<Place?>()
+                for (k in 0 until pts.length()) {
+                    val p = pts.optJSONObject(k) ?: continue
+                    if (p.optBoolean("me")) { list += null; continue }
+                    val c = p.optJSONArray("coord") ?: continue
+                    list += Place(p.optString("name", "Ort"), p.optString("sub"), LngLat(c.optDouble(0), c.optDouble(1)))
+                }
+                if (list.filterNotNull().isNotEmpty()) out += SavedRoute(r.optString("name", "Route"), list)
+            }
+            savedRoutes = out
         } catch (_: Exception) {
         }
     }
@@ -156,7 +193,15 @@ class NavController(
     private fun onLocation(l: Location) {
         pushLocation(l)
         if (!navigating) return
-        val p = tracker?.update(LngLat(l.longitude, l.latitude)) ?: return
+        val here = LngLat(l.longitude, l.latitude)
+        stops.firstOrNull()?.let { s ->
+            if (app.topomaps.nav.Geo.dist(here, s.coord) < 40) {
+                stops.removeAt(0)
+                renderer.setStops(stops)
+                CarToast.makeText(car, "Zwischenstopp erreicht: ${s.name}", CarToast.LENGTH_SHORT).show()
+            }
+        }
+        val p = tracker?.update(here) ?: return
         progress = p
         if (p.step !== labelledStep && p.step.type != "arrive") {
             labelledStep = p.step
@@ -182,7 +227,7 @@ class NavController(
         lastReroute = System.currentTimeMillis()
         scope.launch {
             try {
-                val r = withContext(Dispatchers.IO) { Router.route(from, to.coord) }
+                val r = withContext(Dispatchers.IO) { Router.route(listOf(from) + stops.map { it.coord } + to.coord) }
                 if (!navigating) return@launch
                 route = r
                 tracker = Tracker(r)

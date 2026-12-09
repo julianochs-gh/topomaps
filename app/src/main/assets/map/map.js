@@ -81,7 +81,9 @@
   let places = loadPlaces();
   const cleanPlace = (p) => ({ name: String(p.name || "Ort"), sub: String(p.sub || ""), coord: [+p.coord[0], +p.coord[1]] });
   const samePlace = (a, b) => Math.abs(a.coord[0] - b.coord[0]) < 1e-4 && Math.abs(a.coord[1] - b.coord[1]) < 1e-4;
-  function pushPlaces() { if (bridge && bridge.onPlaces) bridge.onPlaces(JSON.stringify(places)); }
+  function pushPlaces() {
+    if (bridge && bridge.onPlaces) bridge.onPlaces(JSON.stringify(Object.assign({ routes: loadRoutes() }, places)));
+  }
   function savePlaces() {
     try { localStorage.setItem(PKEY, JSON.stringify(places)); } catch (e) { /* ignore */ }
     pushPlaces();
@@ -93,6 +95,7 @@
   }
   function saveRoutes(list) {
     try { localStorage.setItem(RKEY, JSON.stringify(list)); } catch (e) { toast("Speicher voll"); }
+    pushPlaces();
   }
   const slim = (p) => (p.me ? { me: true, name: "Mein Standort" } : { name: p.name, sub: p.sub || "", coord: [+p.coord[0], +p.coord[1]] });
 
@@ -1034,7 +1037,7 @@
 
   // Settings changed in another WebView (phone ↔ car)
   window.addEventListener("storage", (e) => {
-    if (e.key === PKEY) { places = loadPlaces(); pushPlaces(); return; }
+    if (e.key === PKEY || e.key === RKEY) { places = loadPlaces(); pushPlaces(); return; }
     const prev = settings;
     settings = S.loadSettings();
     applySettings(prev);
@@ -1262,6 +1265,7 @@
       $("speed").hidden = true;
     },
     addHistory(name, sub, lon, lat) { addHistory({ name, sub, coord: [lon, lat] }); },
+    setStops(list) { state.stops = (list || []).map((c, i) => ({ name: `Stopp ${i + 1}`, coord: c })); renderStops(); },
     setNavigating(on) { setNavMode(!!on); setFollow(true); updateSpeed(); updateTrafficAhead(); },
     fitRoute() { fitRoute(); },
     recenter() { setFollow(true); },
