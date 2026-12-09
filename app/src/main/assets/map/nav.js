@@ -157,7 +157,15 @@
     }
   }
 
+  // Biased to where we are, plus one unbiased query so well-known places are always among the results
   async function geocodePhoton(q, near, signal) {
+    if (!near) return geocodePhoton1(q, null, signal);
+    const [a, b] = await Promise.all([geocodePhoton1(q, near, signal), geocodePhoton1(q, null, signal).catch(() => [])]);
+    const seen = new Set(a.map((x) => x.coord.map((v) => v.toFixed(3)).join()));
+    return a.concat(b.filter((x) => x.rank >= 3 && !seen.has(x.coord.map((v) => v.toFixed(3)).join())));
+  }
+
+  async function geocodePhoton1(q, near, signal) {
     const u = new URL(GEOCODER);
     u.searchParams.set("q", q);
     u.searchParams.set("limit", "8");

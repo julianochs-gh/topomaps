@@ -180,7 +180,18 @@ object Geocoder {
         return out
     }
 
+    /** Biased to where we are, plus one unbiased query so well-known places are always among the results. */
     private fun searchPhoton(q: String, near: LngLat?): List<Place> {
+        if (near == null) return searchPhoton1(q, null)
+        var wide: List<Place> = emptyList()
+        val t = Thread { wide = try { searchPhoton1(q, null) } catch (_: Exception) { emptyList() } }.also { it.start() }
+        val a = searchPhoton1(q, near)
+        t.join(6000)
+        val seen = a.map { String.format(Locale.US, "%.3f,%.3f", it.coord.lon, it.coord.lat) }.toSet()
+        return a + wide.filter { it.rank >= 3 && String.format(Locale.US, "%.3f,%.3f", it.coord.lon, it.coord.lat) !in seen }
+    }
+
+    private fun searchPhoton1(q: String, near: LngLat?): List<Place> {
         val sb = StringBuilder(URL_BASE)
             .append("?q=").append(URLEncoder.encode(q, "UTF-8"))
             .append("&limit=8&lang=de&location_bias_scale=0.5&zoom=10")
