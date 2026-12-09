@@ -42,8 +42,11 @@
     fadeDuration: 150,
   });
   map.addControl(new maplibregl.AttributionControl({ compact: true }), "top-right");
+  map.addControl(new maplibregl.ScaleControl({ unit: "metric", maxWidth: 110 }), CAR ? "bottom-left" : "top-left");
+  if (!CAR) map.addControl(new maplibregl.NavigationControl({ showZoom: false, visualizePitch: true }), "top-right");
   map.on("styleimagemissing", (e) => {
     if (e.id === "puck" && !map.hasImage("puck")) map.addImage("puck", S.puckImage(S.palette(settings, themeName())), { pixelRatio: 2 });
+    if ((e.id.startsWith("shield-") || e.id === "sign-exit")) S.addSigns(map);
     if (e.id === "pin" && !map.hasImage("pin")) map.addImage("pin", S.pinImage(S.palette(settings, themeName())), { pixelRatio: 2 });
     if (e.id === "peak" && !map.hasImage("peak")) map.addImage("peak", S.peakImage(), { pixelRatio: 2, sdf: true });
   });
@@ -236,7 +239,7 @@
     anim.holdUntil = performance.now() + 650;
     const opts = {
       center: anim.pos || state.me.coord,
-      bearing: nav ? anim.bearing : (state.view3d ? map.getBearing() : 0),
+      bearing: nav ? (state.northUp ? 0 : anim.bearing) : (state.view3d ? map.getBearing() : 0),
       pitch: targetPitch(),
       padding: pad,
       duration: 600,
@@ -352,7 +355,7 @@
       puck.setLngLat(pos).setRotation(anim.bearing);
       if (state.follow && ts > anim.holdUntil && !map.isMoving()) {
         const opts = { center: pos, padding: followPadding() };
-        if (state.navigating) opts.bearing = anim.bearing;
+        if (state.navigating) opts.bearing = state.northUp ? 0 : anim.bearing;
         if (anim.toZ != null) opts.zoom = anim.fromZ + (anim.toZ - anim.fromZ) * t;
         map.jumpTo(opts);
       }
@@ -412,8 +415,9 @@
     if (lim > 0) L.firstElementChild.textContent = lim;
     el.classList.toggle("over", lim > 0 && kmh != null && kmh > lim + 3);
     if (CAR) {
-      el.style.left = state.padding.left + 14 + "px";
-      el.style.bottom = state.padding.bottom + 14 + "px";
+      el.style.left = "auto";
+      el.style.right = state.padding.right + 18 + "px";
+      el.style.bottom = state.padding.bottom + 18 + "px";
     } else {
       const sh = $("sheet").getBoundingClientRect();
       el.style.left = "12px";
@@ -478,11 +482,31 @@
     if (state.styleReady) {
       for (const id of MINOR_ROADS) if (map.getLayer(id)) map.setPaintProperty(id, "line-opacity", on ? 0.3 : (id === "road-tunnel" ? 0.35 : 1));
       // While navigating, names appear only at the next turn or exit (nav-label), not along every road
-      for (const id of ["road-label", "road-ref"]) if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", on ? "none" : "visible");
+      if (map.getLayer("road-label")) map.setLayoutProperty("road-label", "visibility", on ? "none" : "visible");
+      if (map.getLayer("road-ref")) map.setLayoutProperty("road-ref", "symbol-spacing", on ? 1600 : 700);
       if (!on) setManeuverLabel(null);
     }
     if (bridge && bridge.setKeepScreenOn) bridge.setKeepScreenOn(!!on);
     applyTerrain();
+  }
+
+  // Sign-like guidance: exit number, road shields, destinations (from OSRM "exits", "ref", "destinations")
+  const shieldClass = (r) => (/^A\s?\d/.test(r) ? "a" : /^B\s?\d/.test(r) ? "b" : "o");
+  function renderSigns(step) {
+    const box = $("b-signs");
+    box.innerHTML = "";
+    const add = (text, cls) => { const e = document.createElement("span"); e.className = "sg " + cls; e.textContent = text; box.appendChild(e); };
+    if (step.exits) add(String(step.exits).split(";")[0], "exit");
+    let refs = [], dest = "";
+    if (step.destinations) {
+      const parts = String(step.destinations).split(":");
+      if (parts.length > 1) { refs = parts[0].split(",").map((x) => x.trim()).filter(Boolean); dest = parts.slice(1).join(":"); }
+      else dest = parts[0];
+    }
+    if (!refs.length && step.ref) refs = String(step.ref).split(";").map((x) => x.trim());
+    refs.slice(0, 3).forEach((r) => add(r, shieldClass(r)));
+    step.destinationText = dest ? dest.split(",").map((x) => x.trim()).filter(Boolean).slice(0, 3).join(" / ") : "";
+    if (step.destinationText && step.type !== "off ramp" && step.type !== "fork") step.destinationText = step.text + " · " + step.destinationText;
   }
 
   function progress(p) {
@@ -491,7 +515,8 @@
     if (p.arrived) { toast("Ziel erreicht"); stopNav(); return; }
     if (p.offRoute && Date.now() - state.lastReroute > 15000) { state.lastReroute = Date.now(); reroute(); }
     $("b-dist").textContent = N.fmtDist(p.distToStep);
-    $("b-instr").textContent = p.step.text;
+    renderSigns(p.step);
+    $("b-instr").textContent = p.step.destinationText || p.step.text;
     $("b-icon").innerHTML = `<use href="#m-${p.step.icon}"/>`;
     const eta = new Date(Date.now() + p.timeRemaining * 1000);
     $("s-title").textContent = `${N.fmtClock(eta)} Ankunft`;
@@ -1272,7 +1297,42 @@
   }
 
   // ---------------- Car API (called from Kotlin) ----------------
+  // ---- Android Auto: own controls (always visible), placed inside the visible area ----
+  state.northUp = false;
+  function placeCarControls() {
+    if (!CAR) return;
+    const c = $("car-ctl");
+    c.hidden = false;
+    c.style.left = state.padding.left + 14 + "px";
+    c.style.bottom = state.padding.bottom + 14 + "px";
+    const sc = document.querySelector(".maplibregl-ctrl-bottom-left");
+    if (sc) { sc.style.left = state.padding.left + 92 + "px"; sc.style.bottom = state.padding.bottom + 10 + "px"; }
+  }
+  if (CAR) {
+    map.on("rotate", () => { const n = $("cc-needle"); if (n) n.style.transform = `rotate(${-map.getBearing()}deg)`; });
+    map.on("load", placeCarControls);
+  }
+  function carAction(act) {
+    if (act === "zoomin" || act === "zoomout") {
+      if (state.navigating) state.userZoomUntil = Date.now() + 15000;
+      map.easeTo({ zoom: map.getZoom() + (act === "zoomin" ? 1 : -1), duration: 250 });
+    } else if (act === "north") {
+      state.northUp = !state.northUp;
+      if (state.navigating) { if (!state.northUp) anim.toB = anim.bearing; }
+      map.easeTo({ bearing: state.northUp || !state.navigating ? 0 : anim.bearing, duration: 400 });
+    }
+  }
+
   window.topo = {
+    // A tap on the car screen (CSS px): hit-test our own controls
+    tap(x, y) {
+      const el = document.elementFromPoint(x, y);
+      const b = el && el.closest("[data-act]");
+      if (!b) return false;
+      b.classList.add("flash"); setTimeout(() => b.classList.remove("flash"), 180);
+      carAction(b.dataset.act);
+      return true;
+    },
     setLocation(lon, lat, bearing, speed, acc) { onLocation([lon, lat], bearing, speed, acc); },
     setRoute(coords, maxspeeds, refs) {
       state.route = N.geomRoute(coords, maxspeeds, refs);
@@ -1315,6 +1375,7 @@
     },
     setPadding(top, right, bottom, left) {
       state.padding = { top, right, bottom, left };
+      placeCarControls();
       camera(true);
     },
   };

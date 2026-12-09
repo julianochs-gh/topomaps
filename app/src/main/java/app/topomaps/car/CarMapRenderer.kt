@@ -153,6 +153,10 @@ class CarMapRenderer(
         js("topo.fling(${f(-velocityX / density)},${f(-velocityY / density)})")
     }
 
+    override fun onClick(x: Float, y: Float) {
+        js("topo.tap(${f(x / density)},${f(y / density)})")
+    }
+
     override fun onScale(focusX: Float, focusY: Float, scaleFactor: Float) {
         if (scaleFactor <= 0f) return
         val delta = ln(scaleFactor.toDouble()) / ln(2.0)

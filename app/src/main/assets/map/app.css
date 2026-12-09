@@ -238,5 +238,34 @@ html.nav #vignette { opacity: .75; }
 .c-input { width: 100%; height: 46px; margin-top: 8px; padding: 0 12px; border-radius: 12px; border: 1px solid var(--line);
   background: var(--chip); color: var(--ink); font: inherit; font-size: 16px; }
 
+/* signage in the guidance banner */
+#b-signs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 0 2px; }
+#b-signs:empty { display: none; }
+.sg { display: inline-flex; align-items: center; height: 26px; padding: 0 8px; border-radius: 6px; font-weight: 700; font-size: 15px; line-height: 1; }
+.sg.exit { border: 2px solid currentColor; background: transparent; }
+.sg.a { background: #1f5fbf; color: #fff; }
+.sg.b { background: #f6c400; color: #111; }
+.sg.o { background: #fff; color: #111; border: 1px solid #555; }
+#b-dest { font-size: 15px; opacity: .85; }
+
+/* map scale + compass (phone) */
+.maplibregl-ctrl-scale { background: color-mix(in srgb, var(--bg) 70%, transparent); color: var(--ink); border-color: var(--ink); font-size: 11px; }
+.maplibregl-ctrl-group { background: var(--panel) !important; }
+html:not([data-theme="light"]) .maplibregl-ctrl-compass .maplibregl-ctrl-icon { filter: invert(1); }
+.maplibregl-ctrl-top-left { top: var(--safe-top); }
+html.nav .maplibregl-ctrl-top-left { top: calc(150px + var(--safe-top)); }
+
+/* Android Auto controls */
+#car-ctl { position: absolute; left: 14px; bottom: 14px; display: flex; flex-direction: column; gap: 12px; z-index: 3; }
+#car-ctl .cc { width: 64px; height: 64px; border-radius: 50%; border: 0; background: var(--panel-solid); color: var(--ink);
+  font: 700 32px/1 system-ui, sans-serif; display: grid; place-items: center; box-shadow: 0 4px 14px rgba(0,0,0,.45); padding: 0; }
+#car-ctl .cc svg { width: 34px; height: 34px; transition: transform .2s; }
+#car-ctl .cc-zoom { display: flex; flex-direction: column; border-radius: 32px; overflow: hidden; background: var(--panel-solid);
+  box-shadow: 0 4px 14px rgba(0,0,0,.45); }
+#car-ctl .cc-zoom .cc { border-radius: 0; box-shadow: none; background: none; }
+#car-ctl .cc-zoom .cc + .cc { border-top: 1px solid var(--line); }
+#car-ctl .cc.flash { background: var(--accent); color: var(--on-accent); }
+html.car .maplibregl-ctrl-bottom-left { transition: none; }
+
 [hidden] { display: none !important; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

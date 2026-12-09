@@ -549,13 +549,24 @@
           paint: { "text-halo-width": 2 },
         },
         {
+          // Road number shields: motorways blue, federal roads yellow, others white (as on German signs)
           id: "road-ref", type: "symbol", source: "omt", "source-layer": "transportation_name", minzoom: 7,
-          filter: ["all", ["has", "ref"], ["match", ["get", "class"], ["motorway", "trunk", "primary"], true, false]],
+          filter: ["all", ["has", "ref"], ["match", ["get", "class"], ["motorway", "trunk", "primary", "secondary"], true, false]],
           layout: {
-            "symbol-placement": "line", "text-field": ["get", "ref"], "text-font": ["Noto Sans Bold"],
-            "text-size": 11, "symbol-spacing": 600, "text-rotation-alignment": "viewport",
+            "symbol-placement": "line", "symbol-spacing": 700,
+            "text-field": ["get", "ref"], "text-font": ["Noto Sans Bold"], "text-size": 11,
+            "text-rotation-alignment": "viewport", "icon-rotation-alignment": "viewport",
+            "icon-image": ["case",
+              ["==", ["slice", ["get", "ref"], 0, 1], "A"], "shield-a",
+              ["==", ["slice", ["get", "ref"], 0, 1], "B"], "shield-b",
+              "shield-o"],
+            "icon-text-fit": "both", "icon-text-fit-padding": [2, 5, 2, 5],
           },
-          paint: { "text-halo-width": 3 },
+          paint: {
+            "text-color": ["case",
+              ["==", ["slice", ["get", "ref"], 0, 1], "A"], "#ffffff",
+              "#111111"],
+          },
         },
         {
           id: "place-label", type: "symbol", source: "omt", "source-layer": "place", minzoom: 5,
@@ -636,15 +647,18 @@
           paint: { "circle-radius": 4, "circle-stroke-width": 2 },
         },
         {
+          // Exits as small blue signs, like the ones at the motorway
           id: "exit-label", type: "symbol", source: "exits", minzoom: 10,
           layout: {
             "text-field": ["get", "text"], "text-font": ["Noto Sans Bold"],
-            "text-size": ["interpolate", ["linear"], ["zoom"], 10, 12, 16, 15],
-            "text-anchor": "left", "text-offset": [0.9, 0], "text-max-width": 14,
+            "text-size": ["interpolate", ["linear"], ["zoom"], 10, 11, 16, 14],
+            "text-anchor": "left", "text-offset": [1.1, 0], "text-max-width": 14,
             "text-pitch-alignment": "viewport", "text-rotation-alignment": "viewport",
+            "icon-image": "sign-exit", "icon-text-fit": "both", "icon-text-fit-padding": [3, 6, 3, 6],
+            "icon-anchor": "left", "icon-offset": [14, 0], "icon-pitch-alignment": "viewport",
             "symbol-sort-key": 1, "text-padding": 4,
           },
-          paint: { "text-halo-width": 2.5 },
+          paint: { "text-color": "#ffffff" },
         },
         {
           id: "nav-label", type: "symbol", source: "navlabel",
@@ -711,6 +725,7 @@
       const src = map.getSource("contours");
       if (src && src.setTiles) src.setTiles([contourUrl(s.contourSpacing)]);
     }
+    addSigns(map);
     applySnow(map, s, P);
     applySlope(map, s, prev);
     const pin = pinImage(P);
@@ -728,6 +743,35 @@
     g.beginPath(); g.moveTo(w / 2, 3); g.lineTo(w - 4, h - 3); g.lineTo(4, h - 3); g.closePath();
     g.fillStyle = "#000"; g.fill();
     return g.getImageData(0, 0, w, h);
+  }
+
+  // Stretchable sign backgrounds for icon-text-fit
+  function signImage(fill, stroke) {
+    const w = 40, h = 28, r = 6, c = document.createElement("canvas");
+    c.width = w; c.height = h;
+    const g = c.getContext("2d");
+    g.beginPath();
+    g.moveTo(r, 1); g.lineTo(w - r, 1); g.quadraticCurveTo(w - 1, 1, w - 1, r);
+    g.lineTo(w - 1, h - r); g.quadraticCurveTo(w - 1, h - 1, w - r, h - 1);
+    g.lineTo(r, h - 1); g.quadraticCurveTo(1, h - 1, 1, h - r);
+    g.lineTo(1, r); g.quadraticCurveTo(1, 1, r, 1); g.closePath();
+    g.fillStyle = fill; g.fill();
+    g.lineWidth = 2; g.strokeStyle = stroke; g.stroke();
+    return { data: g.getImageData(0, 0, w, h),
+      opts: { pixelRatio: 2, stretchX: [[r + 2, w - r - 2]], stretchY: [[r + 2, h - r - 2]], content: [r, r - 2, w - r, h - r + 2] } };
+  }
+  const SIGNS = {
+    "shield-a": ["#1f5fbf", "#ffffff"],
+    "shield-b": ["#f6c400", "#111111"],
+    "shield-o": ["#ffffff", "#333333"],
+    "sign-exit": ["#1f5fbf", "#ffffff"],
+  };
+  function addSigns(map) {
+    for (const id in SIGNS) {
+      if (map.hasImage(id)) continue;
+      const im = signImage(...SIGNS[id]);
+      map.addImage(id, im.data, im.opts);
+    }
   }
 
   // Destination pin in the accent colour
@@ -760,5 +804,5 @@
     return g.getImageData(0, 0, s, s);
   }
 
-  window.TopoStyle = { buildStyle, applySettings, puckImage, peakImage, pinImage, palette, loadSettings, saveSettings, DEFAULTS, ACCENTS };
+  window.TopoStyle = { buildStyle, applySettings, puckImage, peakImage, pinImage, addSigns, palette, loadSettings, saveSettings, DEFAULTS, ACCENTS };
 })();
