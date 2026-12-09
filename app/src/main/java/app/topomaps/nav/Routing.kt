@@ -142,10 +142,17 @@ object Router {
 
     fun route(from: LngLat, to: LngLat): Route = route(listOf(from, to))
 
-    /** Route through all points in order (start, stops…, destination). */
-    fun route(points: List<LngLat>): Route {
-        val url = URL_BASE + points.joinToString(";") { String.format(Locale.US, "%.6f,%.6f", it.lon, it.lat) } +
-            "?overview=full&geometries=geojson&steps=true&alternatives=false"
+    /**
+     * Route through all points in order (start, stops…, destination). [bearing] is the current
+     * heading: the route then starts on our carriageway, in our direction. U-turns at stops allowed.
+     */
+    fun route(points: List<LngLat>, bearing: Float? = null): Route {
+        var url = URL_BASE + points.joinToString(";") { String.format(Locale.US, "%.6f,%.6f", it.lon, it.lat) } +
+            "?overview=full&geometries=geojson&steps=true&alternatives=false&continue_straight=false"
+        if (bearing != null) {
+            url += "&bearings=" + (listOf("${((bearing.toInt() % 360) + 360) % 360},45") + points.drop(1).map { "" }).joinToString(";")
+            url += "&radiuses=" + (listOf("60") + points.drop(1).map { "unlimited" }).joinToString(";")
+        }
         val j = try {
             Http.getJson("$url&annotations=maxspeed")
         } catch (e: Exception) {

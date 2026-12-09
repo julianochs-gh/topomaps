@@ -8,6 +8,7 @@ import androidx.car.app.navigation.NavigationManagerCallback
 import androidx.car.app.navigation.model.Destination
 import androidx.car.app.navigation.model.Trip
 import app.topomaps.nav.LngLat
+import app.topomaps.nav.Instructions
 import app.topomaps.nav.LocationHub
 import app.topomaps.nav.Place
 import app.topomaps.nav.Progress
@@ -191,11 +192,15 @@ class NavController(
     }
 
     private fun onLocation(l: Location) {
+        lastLocation = l
         pushLocation(l)
         if (!navigating) return
         val here = LngLat(l.longitude, l.latitude)
         stops.firstOrNull()?.let { s ->
-            if (app.topomaps.nav.Geo.dist(here, s.coord) < 40) {
+            // Reached when we are at the stop's place on the route (or simply close to it)
+            val arrive = route?.steps?.firstOrNull { it.type == "arrive" && !it.last }
+            val along = progressAlong(here)
+            if (app.topomaps.nav.Geo.dist(here, s.coord) < 40 || (arrive != null && along != null && along >= arrive.at - 30)) {
                 stops.removeAt(0)
                 renderer.setStops(stops)
                 CarToast.makeText(car, "Zwischenstopp erreicht: ${s.name}", CarToast.LENGTH_SHORT).show()
@@ -220,24 +225,63 @@ class NavController(
         notifyListeners()
     }
 
+    private var lastLocation: Location? = null
+
+    private fun heading(): Float? = lastLocation?.let { if (it.hasBearing() && it.speed > 2f) it.bearing else null }
+
+    private fun progressAlong(here: LngLat): Double? = progress?.let { route?.let { r -> r.total - it.remaining } }
+
     private fun reroute() {
         val to = dest ?: return
         val from = here() ?: return
+        val before = progress?.timeRemaining
         rerouting = true
         lastReroute = System.currentTimeMillis()
         scope.launch {
             try {
-                val r = withContext(Dispatchers.IO) { Router.route(listOf(from) + stops.map { it.coord } + to.coord) }
+                val pts = listOf(from) + stops.map { it.coord } + to.coord
+                val r = withContext(Dispatchers.IO) { Router.route(pts, heading()) }
                 if (!navigating) return@launch
-                route = r
-                tracker = Tracker(r)
-                renderer.setRoute(r)
+                applyRoute(r)
                 CarToast.makeText(car, "Route neu berechnet", CarToast.LENGTH_SHORT).show()
+                // Big detour caused by the next stop: say so, the driver can skip it with the button
+                if (stops.isNotEmpty() && before != null && r.duration > before * 1.6 + 600) {
+                    val alt = withContext(Dispatchers.IO) { Router.route(listOf(from) + stops.drop(1).map { it.coord } + to.coord, heading()) }
+                    val saved = r.duration - alt.duration
+                    if (saved > 300) {
+                        detourSaving = saved
+                        CarToast.makeText(car, "Ohne „${stops[0].name}“ ${Instructions.formatDuration(saved)} schneller – Stopp auslassen?", CarToast.LENGTH_LONG).show()
+                        notifyListeners()
+                    }
+                }
             } catch (_: Exception) {
             } finally {
                 rerouting = false
             }
         }
+    }
+
+    /** Set when a reroute found that skipping the next stop saves a lot of time. */
+    var detourSaving: Double? = null
+        private set
+
+    private fun applyRoute(r: Route) {
+        route = r
+        tracker = Tracker(r)
+        renderer.setRoute(r)
+        renderer.setStops(stops)
+    }
+
+    /** Leave out the next stop and route on. */
+    fun skipStop() {
+        if (stops.isEmpty()) return
+        val s = stops.removeAt(0)
+        detourSaving = null
+        renderer.setStops(stops)
+        CarToast.makeText(car, "Zwischenstopp „${s.name}“ ausgelassen", CarToast.LENGTH_SHORT).show()
+        lastReroute = 0
+        reroute()
+        notifyListeners()
     }
 
     private fun updateTrip(p: Progress) {

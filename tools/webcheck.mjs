@@ -158,3 +158,25 @@ for (const u of ["https://nominatim.openstreetmap.org/search?q=Kassel&format=jso
   console.log("EXITS:", JSON.stringify(res));
   await b4.close();
 }
+
+// ---- Reroute parameters (heading + U-turns at stops) accepted by the server ----
+{
+  const b5 = await chromium.launch();
+  const pg = await (await b5.newContext()).newPage();
+  await pg.goto(base);
+  await pg.waitForTimeout(3000);
+  const res = await pg.evaluate(async () => {
+    const out = {};
+    try {
+      // on the A7 near Kassel heading north vs. south, with a stop
+      const pts = [[9.5262, 51.3530], [9.66, 51.42], [9.93, 51.53]];
+      const north = await TopoNav.route(pts, "car", { bearing: 20 });
+      const south = await TopoNav.route(pts, "car", { bearing: 200 });
+      const none = await TopoNav.route(pts, "car");
+      out.north = Math.round(north.duration / 60); out.south = Math.round(south.duration / 60); out.none = Math.round(none.duration / 60);
+    } catch (e) { out.error = e.message; }
+    return out;
+  });
+  console.log("REROUTE minutes:", JSON.stringify(res));
+  await b5.close();
+}

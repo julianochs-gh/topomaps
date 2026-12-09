@@ -383,7 +383,9 @@
     else startAnim(shown, b);
     if (!CAR && state.navigating && state.stops.length) {
       const next = state.stops[0];
-      if (next.me || N.haversine(coord, next.coord) < 40) {
+      const arr = state.route && state.route.steps ? state.route.steps.find((st) => st.type === "arrive" && st.last === false) : null;
+      const passed = arr && p && p.along >= arr.at - 30;
+      if (next.me || passed || N.haversine(coord, next.coord) < 40) {
         state.stops.shift();
         renderStops();
         if (!next.me) toast(`Zwischenstopp erreicht: ${next.name}`);
@@ -498,15 +500,39 @@
 
   async function reroute() {
     if (!state.me || !state.dest) return;
+    const mode = state.route ? state.route.mode : settings.travelMode;
+    const before = state.loc && state.loc.timeRemaining ? state.loc.timeRemaining : null;
+    const opts = { bearing: state.me.speed > 2 ? state.me.bearing : null };
+    const here = state.me.raw || state.me.coord;
+    const stops = state.stops.filter((x) => !x.me);
     try {
-      const pts = [state.me.raw || state.me.coord, ...state.stops.filter((x) => !x.me).map((x) => x.coord), state.dest.coord];
-      const r = await N.route(pts, state.route ? state.route.mode : settings.travelMode);
-      state.route = r; state.tracker = new N.Tracker(r);
-      setRouteLine(r.coords);
-      refreshTraffic();
-      loadExits();
+      const r = await N.route([here, ...stops.map((x) => x.coord), state.dest.coord], mode, opts);
+      useRoute(r);
       toast("Route neu berechnet");
+      // Big detour because of the next stop? Offer to leave it out.
+      if (stops.length && before != null && r.duration > before * 1.6 + 600) {
+        const alt = await N.route([here, ...stops.slice(1).map((x) => x.coord), state.dest.coord], mode, opts);
+        const saved = r.duration - alt.duration;
+        if (saved > 300 && state.navigating) {
+          showCard({ title: `Zwischenstopp „${stops[0].name}“ auslassen?`, sub: `Spart etwa ${N.fmtDur(saved)}`, actions: [
+            { label: "Auslassen", primary: true, fn: () => { hideCard(); skipStop(alt); } },
+            { label: "Behalten", fn: () => hideCard() },
+          ] });
+        }
+      }
     } catch (e) { toast(e.message); }
+  }
+  function useRoute(r) {
+    state.route = r; state.tracker = new N.Tracker(r);
+    setRouteLine(r.coords);
+    refreshTraffic();
+    loadExits();
+  }
+  function skipStop(alt) {
+    const s = state.stops.shift();
+    renderStops();
+    if (alt) useRoute(alt); else reroute();
+    if (s) toast(`Zwischenstopp „${s.name}“ ausgelassen`);
   }
 
   const ME = { me: true, name: "Mein Standort", sub: "" };

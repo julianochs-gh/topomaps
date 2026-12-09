@@ -123,13 +123,20 @@
   }
 
   // route(from, to, mode) or route([p0, p1, …, pn], mode) for stops in between
-  async function route(from, to, mode) {
+  // route(from, to, mode) or route([p0 … pn], mode, opts); opts.bearing = current heading (degrees)
+  async function route(from, to, mode, opts) {
     let pts;
-    if (Array.isArray(from) && Array.isArray(from[0])) { pts = from; mode = to; }
+    if (Array.isArray(from) && Array.isArray(from[0])) { opts = mode; pts = from; mode = to; }
     else pts = [from, to];
+    opts = opts || {};
     mode = ROUTERS[mode] ? mode : "car";
     const coordStr = pts.map((p) => `${p[0].toFixed(6)},${p[1].toFixed(6)}`).join(";");
-    const base = `${ROUTERS[mode]}${coordStr}?overview=full&geometries=geojson&steps=true&alternatives=false`;
+    let base = `${ROUTERS[mode]}${coordStr}?overview=full&geometries=geojson&steps=true&alternatives=false&continue_straight=false`;
+    if (opts.bearing != null && !isNaN(opts.bearing)) {
+      // Start on the road we are actually driving on, in our direction (not the opposite carriageway)
+      base += "&bearings=" + [`${Math.round((opts.bearing + 360) % 360)},45`, ...pts.slice(1).map(() => "")].join(";");
+      base += "&radiuses=" + ["60", ...pts.slice(1).map(() => "unlimited")].join(";");
+    }
     let r = mode === "car" ? await fetch(base + "&annotations=maxspeed") : null;
     if (!r || !r.ok) r = await fetch(base); // server without maxspeed support
     if (!r.ok) throw new Error("Routing fehlgeschlagen (" + r.status + ")");

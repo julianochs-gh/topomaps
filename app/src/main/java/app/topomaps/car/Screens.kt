@@ -78,6 +78,12 @@ class MapScreen(car: CarContext, nav: NavController) : NavScreen(car, nav) {
             // Android Auto allows only one action with a title here, so 3D is an icon
             .addAction(Action.Builder().setIcon(CarUi.buttonIcon(carContext, R.drawable.ic_3d)).setOnClickListener { nav.renderer.toggle3d() }.build())
         if (nav.navigating) {
+            if (nav.stops.isNotEmpty()) {
+                strip.addAction(
+                    Action.Builder().setIcon(CarUi.buttonIcon(carContext, R.drawable.ic_skip))
+                        .setOnClickListener { nav.skipStop() }.build()
+                )
+            }
             strip.addAction(
                 Action.Builder().setTitle("Beenden")
                     .setOnClickListener { nav.stop() }.build()
