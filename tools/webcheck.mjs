@@ -60,3 +60,19 @@ for (const u of ["https://tile.waymarkedtrails.org/hiking/12/2152/1442.png", "ht
     console.log(`WMT ${u} -> ${r.status} ${r.headers.get("content-type")} cors=${r.headers.get("access-control-allow-origin")} bytes=${(await r.arrayBuffer()).byteLength}`);
   } catch (e) { console.log(`WMT ${u} -> ${e.message}`); }
 }
+
+// Geocoder check (phone + car search)
+for (const [label, headers] of [
+  ["plain", {}],
+  ["app-origin", { Origin: "https://appassets.androidplatform.net", "User-Agent": "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/131 Mobile Safari/537.36" }],
+  ["kotlin-ua", { "User-Agent": "TopoMaps-Android/0.1 (github.com/julianochs-gh/topomaps)" }],
+]) {
+  try {
+    const r = await fetch("https://photon.komoot.io/api/?q=Kassel&limit=2&lang=de", { headers });
+    const t = await r.text();
+    console.log(`PHOTON ${label} -> ${r.status} cors=${r.headers.get("access-control-allow-origin")} ${t.replace(/\s+/g, " ").slice(0, 200)}`);
+  } catch (e) { console.log(`PHOTON ${label} -> ${e.message}`); }
+}
+for (const u of ["https://nominatim.openstreetmap.org/search?q=Kassel&format=jsonv2&limit=1"]) {
+  try { const r = await fetch(u, { headers: { "User-Agent": "TopoMaps/0.3 (+https://github.com/julianochs-gh/topomaps)" } }); console.log(`NOMINATIM -> ${r.status} cors=${r.headers.get("access-control-allow-origin")} ${(await r.text()).slice(0, 120)}`); } catch (e) { console.log("NOMINATIM", e.message); }
+}
