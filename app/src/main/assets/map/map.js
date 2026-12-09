@@ -86,6 +86,16 @@
     try { localStorage.setItem(PKEY, JSON.stringify(places)); } catch (e) { /* ignore */ }
     pushPlaces();
   }
+  // Saved routes: the whole plan (start, stops, destination, travel mode) under a name
+  const RKEY = "topo.routes.v1";
+  function loadRoutes() {
+    try { const a = JSON.parse(localStorage.getItem(RKEY) || "[]"); return Array.isArray(a) ? a : []; } catch (e) { return []; }
+  }
+  function saveRoutes(list) {
+    try { localStorage.setItem(RKEY, JSON.stringify(list)); } catch (e) { toast("Speicher voll"); }
+  }
+  const slim = (p) => (p.me ? { me: true, name: "Mein Standort" } : { name: p.name, sub: p.sub || "", coord: [+p.coord[0], +p.coord[1]] });
+
   function addHistory(p) {
     places.hist = [cleanPlace(p), ...places.hist.filter((x) => !samePlace(x, p))].slice(0, 15);
     savePlaces();
@@ -528,6 +538,7 @@
       $("s-sub").textContent = `${N.fmtDist(r.distance)} · ${N.fmtDur(r.duration)}` + (d.sub ? ` · ${d.sub}` : "");
       $("s-fav").setAttribute("aria-pressed", isFav(d) ? "true" : "false");
       $("s-fav").hidden = false;
+      $("s-save").hidden = false;
       $("s-mode").hidden = false;
       syncMode();
       refreshTraffic();
@@ -648,6 +659,38 @@
     setPlan(l); recompute();
   }
 
+  function openSavedRoute(r) {
+    hideResults();
+    if (r.mode) { settings.travelMode = r.mode; S.saveSettings(settings); }
+    setPlan(r.points.map((x) => (x.me ? ME : Object.assign({}, x))));
+    selectDest(state.dest, true);
+  }
+
+  function saveCurrentRoute() {
+    const pts = planList();
+    if (!state.dest) return;
+    const def = pts[0].me ? `Nach ${state.dest.name}` : `${pts[0].name} → ${state.dest.name}`;
+    showCard({ title: "Route speichern", sub: pts.map((x) => x.name).join(" → "), actions: [] });
+    const input = document.createElement("input");
+    input.type = "text"; input.className = "c-input"; input.value = def; input.maxLength = 60;
+    input.setAttribute("aria-label", "Name der Route");
+    $("c-info").appendChild(input);
+    const acts = $("c-actions");
+    const ok = document.createElement("button"); ok.type = "button"; ok.className = "btn primary"; ok.textContent = "Speichern";
+    const cancel = document.createElement("button"); cancel.type = "button"; cancel.className = "btn ghost"; cancel.textContent = "Abbrechen";
+    const done = () => { $("card").hidden = true; $("sheet").hidden = false; };
+    ok.addEventListener("click", () => {
+      const list = loadRoutes();
+      list.unshift({ id: Date.now().toString(36), name: input.value.trim() || def, mode: settings.travelMode || "car", points: pts.map(slim) });
+      saveRoutes(list.slice(0, 50));
+      toast("Route gespeichert");
+      done();
+    });
+    cancel.addEventListener("click", done);
+    acts.append(ok, cancel);
+    input.focus(); input.select();
+  }
+
   function addStop(p) {
     const l = planList();
     l.splice(Math.max(1, l.length - 1), 0, { name: p.name, sub: p.sub || "", coord: p.coord });
@@ -764,6 +807,7 @@
     $("s-cancel").hidden = true;
     $("s-mode").hidden = true;
     $("s-fav").hidden = true;
+    $("s-save").hidden = true;
     setFollow(true);
     if (state.me) onLocation(state.me.raw || state.me.coord, state.me.bearing, state.me.speed, state.me.acc);
   }
@@ -854,6 +898,25 @@
       t.appendChild(a); li.appendChild(t);
       li.addEventListener("click", () => choosePlace(ME));
       ul.appendChild(li);
+    }
+    const routes = state.pick ? [] : loadRoutes();
+    if (routes.length) {
+      const h = document.createElement("li"); h.className = "r-head"; h.textContent = "Gespeicherte Routen"; ul.appendChild(h);
+      for (const r of routes) {
+        const li = document.createElement("li"); li.className = "r-item";
+        li.insertAdjacentHTML("afterbegin", '<svg class="r-ico fav" viewBox="0 0 24 24"><path fill="currentColor" d="M6 3.5h12v17l-6-4-6 4z"/></svg>');
+        const t = document.createElement("div"); t.className = "r-txt";
+        const a = document.createElement("div"); a.className = "r-name"; a.textContent = r.name;
+        const b = document.createElement("div"); b.className = "r-sub";
+        b.textContent = r.points.map((x) => x.name).join(" → ");
+        t.append(a, b);
+        const del = document.createElement("button"); del.className = "r-del"; del.type = "button"; del.textContent = "×";
+        del.setAttribute("aria-label", "Route löschen");
+        del.addEventListener("click", (e) => { e.stopPropagation(); saveRoutes(loadRoutes().filter((x) => x.id !== r.id)); renderPlaces(); });
+        li.append(t, del);
+        li.addEventListener("click", () => openSavedRoute(r));
+        ul.appendChild(li);
+      }
     }
     section("Favoriten", places.fav, ICON_STAR, "fav");
     section("Zuletzt gesucht", places.hist.filter((h) => !isFav(h)), ICON_CLOCK, "hist");
@@ -986,6 +1049,7 @@
       if (!$("q").value) renderPlaces(); else $("results").hidden = true;
     });
     $("q").addEventListener("focus", () => { if (!$("q").value) renderPlaces(); });
+    $("s-save").addEventListener("click", saveCurrentRoute);
     $("s-fav").addEventListener("click", () => {
       if (!state.dest) return;
       toggleFav(state.dest);
