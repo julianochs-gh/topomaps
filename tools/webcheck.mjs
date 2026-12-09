@@ -170,6 +170,10 @@ for (const u of ["https://nominatim.openstreetmap.org/search?q=Kassel&format=jso
     return out;
   });
   console.log("ALTS+GEO:", JSON.stringify(res));
+  console.log("GEO Bremen all:", JSON.stringify(await pg.evaluate(async () => (await TopoNav.geocode("Bremen ", [9.48, 51.31])).map((x) => `${x.name}|${x.sub}|${x.rank}`))));
+  for (const u of ["https://photon.komoot.io/api/?q=Bremen&limit=8&lang=de", "https://photon.komoot.io/api/?q=Bremen&limit=8&lang=de&lat=51.31&lon=9.48&location_bias_scale=0.5&zoom=10"]) {
+    try { const j = await (await fetch(u)).json(); console.log("PHOTON RAW", u.slice(30), JSON.stringify(j.features.map((f) => [f.properties.name, f.properties.osm_key, f.properties.osm_value, f.properties.type, f.properties.state]))); } catch (e) { console.log("PHOTON RAW fail", e.message); }
+  }
   await b7.close();
 }
 
