@@ -65,7 +65,9 @@
     trafficTimer: 0,
     trafficText: "",
     userZoomUntil: 0,  // manual zoom during navigation is kept for a while
-    stops: [],         // waypoints between here and the destination
+    stops: [],         // waypoints between start and destination
+    start: null,       // null = my location, otherwise a place
+    pick: null,        // route planner: which entry the search fills ({index} or {add:true})
   };
 
   // ---------------- History & favourites ----------------
@@ -366,6 +368,14 @@
     drawMe();
     if (state.firstFix) { state.firstFix = false; anim.pos = shown; anim.bearing = b; camera(true); }
     else startAnim(shown, b);
+    if (!CAR && state.navigating && state.stops.length) {
+      const next = state.stops[0];
+      if (next.me || N.haversine(coord, next.coord) < 40) {
+        state.stops.shift();
+        renderStops();
+        if (!next.me) toast(`Zwischenstopp erreicht: ${next.name}`);
+      }
+    }
     if (p) {
       if (!CAR && state.navigating) progress(p);
       updateTrafficAhead();
@@ -476,7 +486,8 @@
   async function reroute() {
     if (!state.me || !state.dest) return;
     try {
-      const r = await N.route(state.me.raw || state.me.coord, state.dest.coord, state.route ? state.route.mode : settings.travelMode);
+      const pts = [state.me.raw || state.me.coord, ...state.stops.filter((x) => !x.me).map((x) => x.coord), state.dest.coord];
+      const r = await N.route(pts, state.route ? state.route.mode : settings.travelMode);
       state.route = r; state.tracker = new N.Tracker(r);
       setRouteLine(r.coords);
       refreshTraffic();
@@ -485,18 +496,27 @@
     } catch (e) { toast(e.message); }
   }
 
+  const ME = { me: true, name: "Mein Standort", sub: "" };
+  const planList = () => [state.start || ME, ...state.stops, state.dest].filter(Boolean);
+  function setPlan(list) {
+    state.start = list[0] && !list[0].me ? list[0] : null;
+    state.dest = list.length > 1 ? list[list.length - 1] : null;
+    state.stops = list.slice(1, -1);
+  }
+  const pointOf = (p) => (p.me ? (state.me ? state.me.raw || state.me.coord : null) : p.coord);
+
   async function selectDest(d, keepHistory) {
     hideResults();
-    if (!state.me) { toast("Noch kein Standort – bitte GPS aktivieren"); return; }
     setBackcountry(null);
     state.dest = d;
     setDestPin(d.coord);
     if (!keepHistory) addHistory(d);
-    $("q").value = d.name;
-    $("clear").hidden = false;
+    $("q").value = "";
+    $("clear").hidden = true;
     clearTraffic();
+    const pts = planList().map(pointOf);
+    if (pts.some((x) => !x)) { toast("Noch kein Standort – bitte GPS aktivieren oder einen Start wählen"); return; }
     try {
-      const pts = [state.me.coord, ...state.stops.map((x) => x.coord), d.coord];
       const r = await N.route(pts, settings.travelMode || "car");
       state.route = r;
       state.tracker = null;
@@ -511,7 +531,7 @@
       $("s-mode").hidden = false;
       syncMode();
       refreshTraffic();
-      $("s-go").textContent = "Start"; $("s-go").className = "btn primary";
+      $("s-go").textContent = state.start ? "Navigieren" : "Start"; $("s-go").className = "btn primary";
       $("s-cancel").hidden = false;
       $("sheet").hidden = false;
       $("searchbar").hidden = true;
@@ -519,28 +539,128 @@
     } catch (e) { toast(e.message); }
   }
 
+  // ---- route planner list (start, stops, destination) ----
+  const ICON_PIN = '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 2a7 7 0 017 7c0 5-7 13-7 13S5 14 5 9a7 7 0 017-7zm0 4.5a2.5 2.5 0 100 5 2.5 2.5 0 000-5z"/></svg>';
+  const ICON_ME = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="5" fill="currentColor"/><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/></svg>';
+  const ICON_GRIP = '<svg viewBox="0 0 24 24"><path d="M5 9h14M5 15h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
+
   function renderStops() {
     const src = map.getSource("stops");
-    if (src) src.setData({ type: "FeatureCollection", features: state.stops.map((p, i) => ({
+    if (src) src.setData({ type: "FeatureCollection", features: state.stops.filter((p) => !p.me).map((p, i) => ({
       type: "Feature", properties: { n: i + 1 }, geometry: { type: "Point", coordinates: p.coord } })) });
     if (CAR) return;
-    const box = $("s-stops");
+    const box = $("s-plan");
     box.innerHTML = "";
-    state.stops.forEach((p, i) => {
-      const c = document.createElement("span"); c.className = "chip";
-      const t = document.createElement("span"); t.textContent = `${i + 1}. ${p.name}`;
-      const x = document.createElement("button"); x.type = "button"; x.textContent = "×";
-      x.setAttribute("aria-label", "Zwischenstopp entfernen");
-      x.addEventListener("click", () => { state.stops.splice(i, 1); if (state.dest) selectDest(state.dest, true); else renderStops(); });
-      c.append(t, x); box.appendChild(c);
+    const list = planList();
+    list.forEach((p, i) => {
+      const row = document.createElement("div"); row.className = "pl-row"; row.dataset.i = i;
+      const ico = document.createElement("span"); ico.className = "pl-ico" + (i === list.length - 1 ? " dest" : "");
+      ico.innerHTML = p.me ? ICON_ME : i === list.length - 1 ? ICON_PIN : `<b>${i === 0 ? "A" : i}</b>`;
+      const txt = document.createElement("button"); txt.type = "button"; txt.className = "pl-txt";
+      txt.textContent = p.name;
+      txt.addEventListener("click", () => startPick({ index: i }));
+      const del = document.createElement("button"); del.type = "button"; del.className = "pl-del"; del.textContent = "×";
+      del.setAttribute("aria-label", "Entfernen");
+      del.hidden = list.length <= 2 && !(i === 0 && !p.me);
+      del.addEventListener("click", () => {
+        const l = planList();
+        if (i === 0) l[0] = ME; else l.splice(i, 1);
+        setPlan(l); recompute();
+      });
+      const grip = document.createElement("span"); grip.className = "pl-grip"; grip.innerHTML = ICON_GRIP;
+      grip.setAttribute("aria-label", "Ziehen zum Sortieren");
+      grip.addEventListener("pointerdown", (e) => dragRow(e, row, i));
+      row.append(ico, txt, del, grip);
+      box.appendChild(row);
     });
-    box.hidden = !state.stops.length || state.navigating;
+    const add = document.createElement("button"); add.type = "button"; add.className = "pl-add";
+    add.textContent = "+ Zwischenstopp hinzufügen";
+    add.addEventListener("click", () => startPick({ add: true }));
+    box.appendChild(add);
+    box.hidden = state.navigating || !state.dest;
+  }
+
+  // Drag a row by its grip to reorder the plan
+  function dragRow(e, row, from) {
+    e.preventDefault();
+    const rows = [...$("s-plan").querySelectorAll(".pl-row")];
+    const h = row.offsetHeight, y0 = e.clientY;
+    let to = from;
+    row.classList.add("drag");
+    row.setPointerCapture(e.pointerId);
+    const move = (ev) => {
+      const dy = ev.clientY - y0;
+      row.style.transform = `translateY(${dy}px)`;
+      to = Math.max(0, Math.min(rows.length - 1, from + Math.round(dy / h)));
+      rows.forEach((r, k) => {
+        if (k === from) return;
+        const shift = from < to && k > from && k <= to ? -h : from > to && k < from && k >= to ? h : 0;
+        r.style.transform = shift ? `translateY(${shift}px)` : "";
+      });
+    };
+    const up = () => {
+      row.removeEventListener("pointermove", move);
+      row.removeEventListener("pointerup", up);
+      row.removeEventListener("pointercancel", up);
+      rows.forEach((r) => { r.style.transform = ""; r.classList.remove("drag"); });
+      if (to !== from) {
+        const l = planList();
+        const [m] = l.splice(from, 1);
+        l.splice(to, 0, m);
+        setPlan(l); recompute();
+      }
+    };
+    row.addEventListener("pointermove", move);
+    row.addEventListener("pointerup", up);
+    row.addEventListener("pointercancel", up);
+  }
+
+  function recompute() {
+    renderStops();
+    if (state.dest) selectDest(state.dest, true);
+  }
+
+  // Search fills one entry of the plan
+  function startPick(pick) {
+    state.pick = pick;
+    $("sheet").hidden = true;
+    $("searchbar").hidden = false;
+    $("q").value = "";
+    $("q").placeholder = pick.add ? "Zwischenstopp suchen" : pick.index === 0 ? "Start suchen" : "Ort suchen";
+    $("clear").hidden = false;
+    $("q").focus();
+    renderPlaces();
+  }
+  function endPick() {
+    state.pick = null;
+    $("q").placeholder = "Ziel suchen";
+    if (state.dest) { $("sheet").hidden = false; $("searchbar").hidden = true; }
+  }
+  // Called for every chosen place: either fills the planner entry or starts a new route
+  function choosePlace(p) {
+    const pick = state.pick;
+    if (!pick) { selectDest(p); return; }
+    const l = planList();
+    if (pick.add) l.splice(Math.max(1, l.length - 1), 0, p);
+    else l[pick.index] = p;
+    if (!p.me) addHistory(p);
+    endPick();
+    setPlan(l); recompute();
   }
 
   function addStop(p) {
-    state.stops.push({ name: p.name, sub: p.sub || "", coord: p.coord });
-    toast(`Zwischenstopp ${state.stops.length} hinzugefügt`);
-    if (state.dest) selectDest(state.dest, true); else renderStops();
+    const l = planList();
+    l.splice(Math.max(1, l.length - 1), 0, { name: p.name, sub: p.sub || "", coord: p.coord });
+    setPlan(l);
+    toast(`Zwischenstopp hinzugefügt`);
+    recompute();
+  }
+
+  function setStart(p) {
+    const l = planList();
+    l[0] = { name: p.name, sub: p.sub || "", coord: p.coord };
+    setPlan(l);
+    if (state.dest) recompute(); else toast("Start gesetzt – jetzt ein Ziel wählen");
   }
 
   function setBackcountry(gj) {
@@ -574,6 +694,7 @@
   function placeActions(p, extra) {
     const acts = [{ label: "Route", primary: true, fn: () => { hideCard(); selectDest(p); } }];
     if (state.dest && !state.navigating) acts.push({ label: "Als Zwischenstopp", fn: () => { hideCard(); addStop(p); } });
+    if (!state.navigating) acts.push({ label: "Als Start", fn: () => { hideCard(); setStart(p); } });
     acts.push({ label: isFav(p) ? "★ Favorit" : "☆ Favorit", fn: () => { toggleFav(p); showCard(Object.assign({}, lastCard, { actions: placeActions(p, extra) })); } });
     return (extra || []).concat(acts);
   }
@@ -623,8 +744,20 @@
     });
   }
 
-  function startNav() {
+  async function startNav() {
+    if (state.start) {
+      // Planned from elsewhere: first drive to the start, then along the plan
+      const l = planList();
+      l.unshift(ME);
+      setPlan(l);
+      toast("Navigation führt zuerst zum Startpunkt");
+      const pts = planList().map(pointOf);
+      if (pts.some((x) => !x)) { toast("Noch kein Standort"); return; }
+      try { state.route = await N.route(pts, settings.travelMode || "car"); setRouteLine(state.route.coords); loadExits(); }
+      catch (e) { toast(e.message); return; }
+    }
     setNavMode(true);
+    renderStops();
     state.tracker = new N.Tracker(state.route);
     $("searchbar").hidden = true; $("banner").hidden = false;
     $("s-go").textContent = "Beenden"; $("s-go").className = "btn danger";
@@ -639,6 +772,8 @@
     setNavMode(false);
     state.route = null; state.tracker = null; state.dest = null; state.loc = null;
     state.stops = [];
+    state.start = null;
+    state.pick = null;
     renderStops();
     setRouteLine(null);
     setDestPin(null);
@@ -672,7 +807,7 @@
         const a = document.createElement("div"); a.className = "r-name"; a.textContent = r.name;
         const b = document.createElement("div"); b.className = "r-sub"; b.textContent = r.sub;
         li.append(a, b);
-        li.addEventListener("click", () => selectDest(r));
+        li.addEventListener("click", () => choosePlace(r));
         ul.appendChild(li);
       }
     } catch (e) {
@@ -707,10 +842,19 @@
           savePlaces(); renderPlaces();
         });
         li.append(t, del);
-        li.addEventListener("click", () => selectDest(p));
+        li.addEventListener("click", () => choosePlace(p));
         ul.appendChild(li);
       }
     };
+    if (state.pick && !state.pick.add && state.pick.index === 0 && state.me) {
+      const li = document.createElement("li"); li.className = "r-item";
+      li.insertAdjacentHTML("afterbegin", ICON_CLOCK.replace("r-ico", "r-ico fav"));
+      const t = document.createElement("div"); t.className = "r-txt";
+      const a = document.createElement("div"); a.className = "r-name"; a.textContent = "Mein Standort";
+      t.appendChild(a); li.appendChild(t);
+      li.addEventListener("click", () => choosePlace(ME));
+      ul.appendChild(li);
+    }
     section("Favoriten", places.fav, ICON_STAR, "fav");
     section("Zuletzt gesucht", places.hist.filter((h) => !isFav(h)), ICON_CLOCK, "hist");
     if (!ul.children.length) ul.innerHTML = '<li class="r-empty">Noch keine Favoriten oder letzten Ziele</li>';
@@ -856,7 +1000,10 @@
       syncMode();
       if (state.dest && !state.navigating) selectDest(state.dest, true);
     });
-    $("clear").addEventListener("click", () => { $("q").value = ""; $("clear").hidden = true; renderPlaces(); });
+    $("clear").addEventListener("click", () => {
+      if (state.pick && !$("q").value) { hideResults(); endPick(); return; } // leave the planner search
+      $("q").value = ""; $("clear").hidden = true; renderPlaces();
+    });
     $("recenter").addEventListener("click", () => setFollow(true));
     $("s-cancel").addEventListener("click", () => stopNav());
     $("s-go").addEventListener("click", () => (state.navigating ? stopNav() : startNav()));

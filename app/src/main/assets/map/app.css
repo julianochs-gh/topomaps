@@ -191,11 +191,7 @@ html[data-theme="light"] .swatches button { background: var(--sw-l); }
 #c-info .tag { display: inline-block; padding: 2px 8px; border-radius: 8px; font-weight: 700; color: #fff; margin-right: 6px; }
 #c-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 #c-actions .btn { height: 44px; }
-#s-stops { display: flex; flex-wrap: wrap; gap: 6px; }
-#s-stops .chip { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 4px 0 10px; border-radius: 16px;
   background: var(--chip); font-size: 14px; max-width: 100%; }
-#s-stops .chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 180px; }
-#s-stops .chip button { width: 26px; height: 26px; border: 0; border-radius: 50%; background: none; color: var(--muted); font-size: 18px; }
 .file-btn { display: grid; place-items: center; cursor: pointer; margin-top: 8px; }
 #tr-list { list-style: none; margin: 8px 0 0; padding: 0; }
 #tr-list li { display: flex; align-items: center; gap: 10px; min-height: 58px; border-bottom: 1px solid var(--line); }
@@ -220,6 +216,24 @@ html.car.nav .puck { width: 76px; height: 76px; }
 #vignette { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity .6s;
   background: radial-gradient(ellipse 75% 70% at 50% 62%, transparent 55%, var(--bg) 100%); }
 html.nav #vignette { opacity: .75; }
+
+/* route planner list */
+#s-plan { display: flex; flex-direction: column; gap: 2px; margin: 2px 0; }
+.pl-row { display: flex; align-items: center; gap: 8px; min-height: 46px; border-radius: 12px; background: var(--chip);
+  padding: 0 4px 0 10px; touch-action: none; transition: transform .15s; position: relative; }
+.pl-row.drag { transition: none; z-index: 2; box-shadow: 0 6px 18px var(--shadow); background: var(--panel-solid); }
+.pl-ico { width: 24px; height: 24px; flex: none; display: grid; place-items: center; color: var(--muted); }
+.pl-ico svg { width: 22px; height: 22px; }
+.pl-ico b { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 12px;
+  background: var(--accent); color: var(--on-accent); }
+.pl-ico.dest { color: var(--accent); }
+.pl-txt { flex: 1; min-width: 0; text-align: left; border: 0; background: none; color: var(--ink); font: inherit; font-size: 15px;
+  padding: 10px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pl-del { width: 36px; height: 36px; border: 0; background: none; color: var(--muted); font-size: 20px; flex: none; }
+.pl-grip { width: 36px; height: 40px; display: grid; place-items: center; color: var(--muted); cursor: grab; flex: none; }
+.pl-grip svg { width: 20px; height: 20px; }
+.pl-add { align-self: flex-start; border: 0; background: none; color: var(--accent); font: inherit; font-weight: 600;
+  font-size: 15px; padding: 10px 6px; }
 
 [hidden] { display: none !important; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
