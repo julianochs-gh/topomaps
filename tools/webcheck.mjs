@@ -76,3 +76,52 @@ for (const [label, headers] of [
 for (const u of ["https://nominatim.openstreetmap.org/search?q=Kassel&format=jsonv2&limit=1"]) {
   try { const r = await fetch(u, { headers: { "User-Agent": "TopoMaps/0.3 (+https://github.com/julianochs-gh/topomaps)" } }); console.log(`NOMINATIM -> ${r.status} cors=${r.headers.get("access-control-allow-origin")} ${(await r.text()).slice(0, 120)}`); } catch (e) { console.log("NOMINATIM", e.message); }
 }
+
+// ---- Phone search flow on the real map ----
+{
+  const b2 = await chromium.launch();
+  const c2 = await b2.newContext({ viewport: { width: 412, height: 860 }, geolocation: { latitude: 51.31, longitude: 9.48 }, permissions: ["geolocation"] });
+  const pg = await c2.newPage();
+  const errs = [];
+  pg.on("pageerror", (e) => errs.push("pageerror " + e.message));
+  pg.on("console", (m) => { if (m.type() === "error") errs.push("console " + m.text().slice(0, 200)); });
+  await pg.goto(base);
+  await pg.waitForTimeout(6000);
+  try {
+    await pg.click("#q");
+    await pg.fill("#q", "Kassel Bahnhof");
+    await pg.press("#q", "Enter");
+    await pg.waitForTimeout(4000);
+    const items = await pg.$$eval("#results li", (l) => l.map((x) => x.textContent.trim().slice(0, 60)));
+    console.log("SEARCH results:", JSON.stringify(items.slice(0, 4)), "hidden:", await pg.$eval("#results", (e) => e.hidden));
+    await pg.click("#results li.r-item, #results li:not(.r-empty):not(.r-head)");
+    await pg.waitForTimeout(5000);
+    console.log("SEARCH sheet:", await pg.$eval("#sheet", (e) => e.hidden ? "hidden" : e.innerText.replace(/\s+/g, " ").slice(0, 120)));
+  } catch (e) { console.log("SEARCH failed:", e.message.split("\n")[0]); }
+  console.log("SEARCH errors:", JSON.stringify(errs.slice(0, 8)));
+  await b2.close();
+}
+
+// ---- Car mode: simulate driving, count console noise and main-thread lag ----
+{
+  const b3 = await chromium.launch();
+  const pg = await (await b3.newContext({ viewport: { width: 800, height: 480 } })).newPage();
+  let warn = 0; const samples = new Map();
+  pg.on("console", (m) => { if (m.type() === "warning" || m.type() === "error") { warn++; const k = m.text().slice(0, 120); samples.set(k, (samples.get(k) || 0) + 1); } });
+  pg.on("pageerror", (e) => { warn++; samples.set("pageerror " + e.message.slice(0, 100), 1); });
+  await pg.goto(base + "?mode=car");
+  await pg.waitForTimeout(6000);
+  await pg.evaluate(() => {
+    const coords = []; for (let i = 0; i < 200; i++) coords.push([9.40 + i * 0.0008, 51.30 + i * 0.0003]);
+    topo.setRoute(coords, null, ["A7"]); topo.setNavigating(true);
+    let i = 0; window.__drive = setInterval(() => { const c = coords[Math.min(i++, 199)]; topo.setLocation(c[0], c[1], 68 + (Math.random() - 0.5) * 8, 14, 6); }, 1000);
+    window.__lag = 0; let last = performance.now();
+    window.__lagT = setInterval(() => { const now = performance.now(); window.__lag = Math.max(window.__lag, now - last - 100); last = now; }, 100);
+  });
+  warn = 0; samples.clear();
+  await pg.waitForTimeout(15000);
+  console.log("CAR warnings in 15s:", warn, "max main-thread lag ms:", Math.round(await pg.evaluate(() => window.__lag)));
+  console.log("CAR top messages:", JSON.stringify([...samples.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5)));
+  await pg.screenshot({ path: "shot-4-car.png" });
+  await b3.close();
+}
