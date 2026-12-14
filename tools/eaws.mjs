@@ -49,9 +49,21 @@ function simplify(pts, tol) {
     if (max > tol && idx > 0) { keep[idx] = 1; stack.push([a, idx], [idx, b]); }
   }
   const r = pts.filter((_, i) => keep[i]).map(([x, y]) => [+x.toFixed(4), +y.toFixed(4)]);
+  return r.length >= 2 ? r : null;
+}
+// closed rings start and end on the same point: simplify the two halves separately
+function simplifyRing(ring, tol) {
+  if (ring.length < 8) return ring.length >= 4 ? ring.map(([x, y]) => [+x.toFixed(4), +y.toFixed(4)]) : null;
+  const h = Math.floor(ring.length / 2);
+  const a = simplify(ring.slice(0, h + 1), tol) || [ring[0], ring[h]].map(([x, y]) => [+x.toFixed(4), +y.toFixed(4)]);
+  const b = simplify(ring.slice(h), tol) || [ring[h], ring[ring.length - 1]].map(([x, y]) => [+x.toFixed(4), +y.toFixed(4)]);
+  const r = a.concat(b.slice(1));
   return r.length >= 4 ? r : null;
 }
-const simpPoly = (poly) => poly.map((ring) => simplify(ring, 0.002)).filter(Boolean);
+const simpPoly = (poly) => {
+  const rings = poly.map((ring) => simplifyRing(ring, 0.002));
+  return rings[0] ? rings.filter(Boolean) : []; // outer ring gone → drop the polygon
+};
 
 const today = new Date().toISOString().slice(0, 10);
 { const j0 = JSON.parse(readFileSync(files[0], "utf8")); console.log("sample file", files[0].split("/").slice(-3).join("/"), "type", j0.type, "n", (j0.features || []).length,
