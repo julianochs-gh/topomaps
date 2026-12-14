@@ -61,6 +61,7 @@ class MainActivity : ComponentActivity() {
         fun onWebReady() {
             runOnUiThread {
                 webReady = true
+                if (safeCss.isNotEmpty()) web.evaluateJavascript(safeCss, null)
                 flushGpx()
             }
         }
@@ -75,6 +76,28 @@ class MainActivity : ComponentActivity() {
     }
 
     @SuppressLint("SetJavaScriptEnabled")
+    private var safeCss = ""
+
+    private fun goFullscreen() {
+        androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
+        if (android.os.Build.VERSION.SDK_INT >= 28) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode = if (android.os.Build.VERSION.SDK_INT >= 30)
+                    android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                else android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
+        androidx.core.view.WindowInsetsControllerCompat(window, window.decorView).apply {
+            hide(WindowInsetsCompat.Type.systemBars())
+            systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) goFullscreen()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -140,14 +163,21 @@ class MainActivity : ComponentActivity() {
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT,
             ))
         }
+        // Full screen: the map runs under the camera cutout and the (hidden) system bars.
+        // Only the keyboard shrinks the view; the cutout is handed to the page as CSS safe areas,
+        // so buttons and panels stay clear of it while the map itself goes edge to edge.
         ViewCompat.setOnApplyWindowInsetsListener(container) { v, insets ->
-            val bars = insets.getInsets(
-                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
-            )
+            val cut = insets.getInsets(WindowInsetsCompat.Type.displayCutout())
             val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
-            v.setPadding(bars.left, bars.top, bars.right, maxOf(bars.bottom, ime.bottom))
+            v.setPadding(0, 0, 0, ime.bottom)
+            val d = resources.displayMetrics.density
+            safeCss = String.format(java.util.Locale.US,
+                "(function(s){s.setProperty('--safe-top','%.0fpx');s.setProperty('--safe-left','%.0fpx');s.setProperty('--safe-right','%.0fpx');s.setProperty('--safe-bottom','%.0fpx');window.dispatchEvent(new Event('resize'));})(document.documentElement.style)",
+                cut.top / d, cut.left / d, cut.right / d, if (ime.bottom > 0) 0f else maxOf(cut.bottom / d, 8f))
+            web.evaluateJavascript(safeCss, null)
             WindowInsetsCompat.CONSUMED
         }
+        goFullscreen()
         setContentView(container)
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
