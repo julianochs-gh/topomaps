@@ -154,8 +154,22 @@
         <span><i style="background:#eb5757"></i>S2</span><span><i style="background:#a66bff"></i>S3</span>
         <span><i class="hard"></i>S4–S5</span>
       </div>
+      <label class="set-row"><span>Wald &amp; Lichtungen</span><input type="checkbox" id="st-forest" class="sw"></label>
       <label class="set-row"><span>Gravel (unbefestigte Wege)</span><input type="checkbox" id="st-gravel" class="sw"></label>
       <label class="set-row"><span>Rennrad (Radwege, Radfernwege)</span><input type="checkbox" id="st-roadbike" class="sw"></label>
+      <div class="set-group">Berg &amp; Schnee</div>
+      <label class="set-row"><span>Lawinengefahr (heute, EAWS)</span><input type="checkbox" id="st-avalanche" class="sw"></label>
+      <div class="legend">
+        <span><i style="background:#ccff66"></i>1</span><span><i style="background:#ffff00"></i>2</span>
+        <span><i style="background:#ff9900"></i>3</span><span><i style="background:#ff0000"></i>4</span>
+        <span><i style="background:#a00000"></i>5</span>
+      </div>
+      <label class="set-row"><span>Neuschnee nächste 24 h (Open-Meteo)</span><input type="checkbox" id="st-snowfall" class="sw"></label>
+      <div class="legend">
+        <span><i style="background:#aad2ff"></i>1 cm</span><span><i style="background:#5aa0ff"></i>5</span>
+        <span><i style="background:#785ae6"></i>15</span><span><i style="background:#c846c8"></i>30</span><span><i style="background:#fff"></i>60+</span>
+      </div>
+      <div class="set-hint">Antippen der Karte zeigt Gefahrenstufe bzw. Neuschneemenge. Lawinendaten: avalanches.org / EAWS – immer den vollständigen Lagebericht lesen.</div>
       <label class="set-row"><span>Wildwasser</span><input type="checkbox" id="st-whitewater" class="sw"></label>
       <div class="legend">
         <span><i style="background:#4da3ff"></i>WW I–II</span><span><i style="background:#f2994a"></i>WW III</span>
@@ -243,6 +257,7 @@
 <script src="exits.js"></script>
 <script src="gpx.js"></script>
 <script src="backcountry.js"></script>
+<script src="conditions.js"></script>
 <script src="style.js"></script>
 <script src="map.js"></script>
 </body>

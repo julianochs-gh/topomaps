@@ -181,6 +181,31 @@ for (const u of ["https://nominatim.openstreetmap.org/search?q=Kassel&format=jso
   await b7.close();
 }
 
+// ---- Conditions overlays: avalanche danger + snowfall (Innsbruck) ----
+{
+  const b8 = await chromium.launch({ args: ["--use-gl=swiftshader", "--enable-webgl", "--ignore-gpu-blocklist"] });
+  const pg = await (await b8.newContext({ viewport: { width: 500, height: 700 } })).newPage();
+  pg.on("pageerror", (e) => console.log("COND pageerror", e.message));
+  await pg.goto(base);
+  await pg.waitForTimeout(5000);
+  try {
+    const r = await pg.evaluate(async () => {
+      const T = window.__topo, m = T.map;
+      m.jumpTo({ center: [11.39, 47.27], zoom: 8 });
+      const av = new TopoConditions.Avalanche(m), sn = new TopoConditions.Snowfall(m);
+      let regions = 0, rated = 0, date = null, err = null;
+      try { await av.setEnabled(true); regions = (av.regions && av.regions.features.length) || 0; date = av.date;
+        rated = Object.keys(av.ratings || {}).filter((k) => !k.includes(":") && av.ratings[k] > 0).length; } catch (e) { err = e.message; }
+      await sn.setEnabled(true);
+      await new Promise((res) => setTimeout(res, 6000));
+      const g = sn.grid;
+      return { regions, rated, date, err, snowGrid: g ? g.vals.length : 0, snowMax: g ? Math.max(...g.vals).toFixed(1) : null, layer: !!m.getLayer("snowfall") };
+    });
+    console.log("COND:", JSON.stringify(r));
+  } catch (e) { console.log("COND failed:", e.message); }
+  await b8.close();
+}
+
 // ---- Car mode: simulate driving, count console noise and main-thread lag ----
 {
   const b3 = await chromium.launch();

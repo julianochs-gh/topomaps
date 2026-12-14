@@ -383,6 +383,9 @@
   }
   function applyOverlays() {
     applyWhitewater();
+    if (overlays.avalanche && overlays.avalanche.on !== !!settings.avalanche) overlays.avalanche.setEnabled(!!settings.avalanche);
+    else if (overlays.avalanche && settings.avalanche && !map.getLayer("avalanche-fill")) overlays.avalanche.setEnabled(true);
+    if (overlays.snowfall && overlays.snowfall.on !== !!settings.snowfall) overlays.snowfall.setEnabled(!!settings.snowfall);
     if (!overlays.trails) return;
     for (const k of ["hiking", "mtb"]) overlays.trails.setEnabled(k, !!settings[k]);
   }
@@ -390,6 +393,8 @@
     state.styleReady = true;
     try {
       overlays.trails = new TopoTrails.Manager(map, (msg) => { if (!CAR) toast(msg); });
+      overlays.avalanche = new TopoConditions.Avalanche(map, (msg) => { if (!CAR) toast(msg); });
+      overlays.snowfall = new TopoConditions.Snowfall(map, (msg) => { if (!CAR) toast(msg); });
       applyOverlays();
     } catch (e) { console.error("overlays", e); }
     S.applySettings(map, settings, null, themeName());
@@ -1194,7 +1199,7 @@
   const fmtOf = (k, v) => (k.endsWith("Pitch") ? Math.round(v) + "°" : k === "snowline" ? Math.round(v) + " m"
     : k === "navZoom" ? String(v).replace(".", ",") : fmt(v));
   const SEGS = ["contourSpacing", "theme", "placeLevel"];
-  const SWITCHES = ["contourLabels", "nav3d", "placeLabels", "snow", "slope", "slopeSnowOnly", "peakLabels", "water", "hiking", "mtb", "gravel", "roadbike", "whitewater", "navAutoZoom", "carTerrain", "navLite"];
+  const SWITCHES = ["contourLabels", "nav3d", "placeLabels", "snow", "slope", "slopeSnowOnly", "peakLabels", "water", "hiking", "mtb", "gravel", "roadbike", "whitewater", "navAutoZoom", "carTerrain", "navLite", "forest", "avalanche", "snowfall"];
 
   function syncSettingsUi() {
     for (const k of RANGES) {
@@ -1328,7 +1333,21 @@
       const hits = layers.length ? map.queryRenderedFeatures(box, { layers }) : [];
       const altHit = map.getLayer("routealt-line") ? map.queryRenderedFeatures(box, { layers: ["routealt-line", "routealt-label"] }) : [];
       if (altHit.length && !state.navigating) { selectAlt(altHit[0].properties.idx); return; }
-      if (!hits.length) { if (!$("card").hidden) hideCard(); return; }
+      if (!hits.length) {
+        // conditions overlays: a tap tells the value under the finger
+        const bits = [];
+        if (settings.avalanche && map.getLayer("avalanche-fill")) {
+          const av = map.queryRenderedFeatures(e.point, { layers: ["avalanche-fill"] });
+          if (av.length && overlays.avalanche) bits.push(overlays.avalanche.describe(av[0]));
+        }
+        if (settings.snowfall && overlays.snowfall) {
+          const cm = overlays.snowfall.valueAt(e.lngLat);
+          if (cm != null) bits.push(cm >= 0.5 ? `Neuschnee 24 h: ~${cm < 10 ? cm.toFixed(1) : Math.round(cm)} cm` : "Kein Neuschnee in 24 h");
+        }
+        if (bits.length) { toast(bits.join(" · ")); return; }
+        if (!$("card").hidden) hideCard();
+        return;
+      }
       hits.sort((a, b) => CLICKABLE.indexOf(a.layer.id) - CLICKABLE.indexOf(b.layer.id));
       const f = hits[0], pr = f.properties || {}, id = f.layer.id;
       const at = [e.lngLat.lng, e.lngLat.lat];

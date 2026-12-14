@@ -204,6 +204,9 @@
     hiking: false,        // hiking paths with SAC difficulty (Overpass)
     mtb: false,           // mountain bike trails with S0–S5 (Overpass)
     gravel: false,        // unpaved tracks and paths (vector tiles)
+    forest: false,        // woodland shaded, clearings show as open gaps
+    avalanche: false,     // EAWS avalanche danger (today)
+    snowfall: false,      // fresh snow next 24 h (Open-Meteo)
     roadbike: false,      // paved cycleways + signed cycle routes
     whitewater: false,    // whitewater sections with grade (Overpass)
     navZoom: 16.5,        // zoom while navigating
@@ -455,6 +458,26 @@
           filter: ["==", ["get", "level"], 0], paint: {} },
         { id: "contour-major", type: "line", source: "contours", "source-layer": "contours",
           filter: [">", ["get", "level"], 0], paint: {} },
+        // woodland: faint fill + crisp edge, so clearings stand out as open gaps
+        {
+          id: "forest-fill", type: "fill", source: "omt", "source-layer": "landcover", minzoom: 9,
+          filter: ["==", ["get", "class"], "wood"],
+          layout: { visibility: s.forest ? "visible" : "none" },
+          paint: { "fill-color": P.theme === "light" ? "#2f7d4a" : "#3d8b5a", "fill-opacity": ["interpolate", ["linear"], ["zoom"], 9, 0.10, 14, 0.18] },
+        },
+        {
+          id: "forest-edge", type: "line", source: "omt", "source-layer": "landcover", minzoom: 12,
+          filter: ["==", ["get", "class"], "wood"],
+          layout: { visibility: s.forest ? "visible" : "none" },
+          paint: { "line-color": P.theme === "light" ? "#2f7d4a" : "#5fb07c", "line-opacity": 0.45, "line-width": ["interpolate", ["linear"], ["zoom"], 12, 0.5, 16, 1.2] },
+        },
+        // open land inside/next to forest (meadows, grass, scrub) – the actual clearings
+        {
+          id: "clearing-fill", type: "fill", source: "omt", "source-layer": "landcover", minzoom: 11,
+          filter: ["match", ["get", "class"], ["grass"], true, false],
+          layout: { visibility: s.forest ? "visible" : "none" },
+          paint: { "fill-color": P.theme === "light" ? "#d8c25a" : "#e6d27a", "fill-opacity": 0.14 },
+        },
         {
           id: "water-fill", type: "fill", source: "omt", "source-layer": "water",
           filter: ["!=", ["get", "brunnel"], "tunnel"],
@@ -752,6 +775,9 @@
     for (const [id, key] of [["gravel-line", "gravel"], ["roadbike-line", "roadbike"],
       ["wmt-hiking", "hiking"], ["wmt-mtb", "mtb"], ["wmt-cycling", "roadbike"]]) {
       if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", s[key] ? "visible" : "none");
+    }
+    for (const id of ["forest-fill", "forest-edge", "clearing-fill"]) {
+      if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", s.forest ? "visible" : "none");
     }
     for (const id of ["water-fill", "waterway", "waterway-label"]) {
       if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", s.water ? "visible" : "none");

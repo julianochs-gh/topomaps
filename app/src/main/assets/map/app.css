@@ -319,3 +319,5 @@ html.nav #sheet .s-top { flex: 1; min-width: 0; }
 html.nav #sheet #s-traffic { order: 5; flex-basis: 100%; font-size: 14px; }
 html.nav #sheet .s-row { flex: none; }
 html.nav #sheet #s-mode { display: none; }
+
+.set-hint { font-size: 12px; color: var(--muted); padding: 4px 2px 10px; line-height: 1.35; }

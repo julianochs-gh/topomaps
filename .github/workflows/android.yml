@@ -39,6 +39,8 @@ jobs:
 
       - name: Whitewater data from Rivermap (ODbL)
         run: node tools/rivermap.mjs app/src/main/assets/map/data/whitewater.json || echo "::warning::Rivermap download failed, building without whitewater data"
+      - name: Avalanche regions from EAWS (CC BY 4.0)
+        run: node tools/eaws.mjs app/src/main/assets/map/data/eaws-regions.json || echo "::warning::EAWS regions download failed, building without avalanche regions"
       - name: Build APK
         env:
           TOPO_KEYSTORE_PASSWORD: ${{ secrets.TOPO_KEYSTORE_PASSWORD }}
