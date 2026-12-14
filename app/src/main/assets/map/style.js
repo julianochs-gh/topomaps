@@ -588,7 +588,10 @@
           filter: ["all", ["has", "ref"], ["match", ["get", "class"], ["motorway", "trunk", "primary", "secondary"], true, false]],
           layout: {
             "symbol-placement": "line", "symbol-spacing": 700,
-            "text-field": ["get", "ref"], "text-font": ["Noto Sans Bold"], "text-size": 11,
+            // "B 7;B 83" → "B 7" (one shield, the first road number)
+            "text-field": ["let", "r", ["to-string", ["get", "ref"]], ["let", "i", ["index-of", ";", ["var", "r"]],
+              ["case", [">", ["var", "i"], 0], ["slice", ["var", "r"], 0, ["var", "i"]], ["var", "r"]]]],
+            "text-font": ["Noto Sans Bold"], "text-size": 11,
             "text-rotation-alignment": "viewport", "icon-rotation-alignment": "viewport",
             "icon-image": ["case",
               ["==", ["slice", ["get", "ref"], 0, 1], "A"], "shield-a",

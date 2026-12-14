@@ -291,3 +291,28 @@ html.car #traffic-chip { top: 84px !important; right: 12px; left: auto; transfor
 #b-lanes .ln { width: 24px; height: 30px; opacity: .3; }
 #b-lanes .ln.on { opacity: 1; color: var(--accent); }
 #b-lanes svg { width: 100%; height: 100%; display: block; }
+
+/* ---------- Landscape phone: left column for banner/sheet, buttons on the right, nothing overlaps ---------- */
+@media (orientation: landscape) and (max-height: 620px) {
+  :root { --col: min(440px, 46vw); }
+  #banner { right: auto; width: var(--col); top: calc(8px + var(--safe-top)); padding: 8px 14px; gap: 10px; border-radius: 14px; }
+  #b-icon { width: 40px; height: 40px; }
+  #b-dist { font-size: 24px; }
+  #b-instr { font-size: 15px; }
+  #bottom { right: auto; width: calc(var(--col) + 24px); padding-bottom: calc(8px + var(--safe-bottom)); gap: 8px; }
+  #fabs { position: fixed; right: calc(10px + var(--safe-right)); bottom: calc(10px + var(--safe-bottom)); gap: 8px; }
+  .fab { width: 46px; height: 46px; }
+  #sheet { padding: 10px 12px 10px 14px; gap: 8px; border-radius: 14px;
+    max-height: calc(100vh - 16px - var(--safe-top) - var(--safe-bottom)); overflow-y: auto; }
+  #s-title { font-size: 18px; }
+  #s-sub { font-size: 13px; }
+  .icon-btn { width: 38px; height: 38px; }
+  html.nav #sheet { flex-direction: row; flex-wrap: wrap; align-items: center; }
+  html.nav #sheet .s-top { flex: 1; min-width: 0; }
+  html.nav #sheet #s-traffic { order: 5; flex-basis: 100%; font-size: 13px; }
+  html.nav #sheet .s-row { flex: none; }
+  /* compass/attribution left of the button column, scale next to the banner */
+  .maplibregl-ctrl-top-right, html.nav .maplibregl-ctrl-top-right { top: var(--safe-top); right: calc(64px + var(--safe-right)); }
+  html.nav .maplibregl-ctrl-top-left { top: calc(8px + var(--safe-top)); left: calc(var(--col) + 24px + var(--safe-left)); }
+  #traffic-chip { right: auto; width: var(--col); }
+}
