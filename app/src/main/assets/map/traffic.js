@@ -30,8 +30,20 @@
       delayMin: isNaN(delay) ? 0 : delay,
       speed: num(item.averageSpeed),
       coord: [lon, lat],
+      line: lineOf(item),
       label: kind === "closure" ? "Sperrung" : kind === "jam" ? "Stau" : "Verkehrsmeldung",
     };
+  }
+
+  // The affected stretch, if the API gives one (geometry LineString or "extent" box corners)
+  function lineOf(item) {
+    const g = item.geometry;
+    if (g && g.type === "LineString" && Array.isArray(g.coordinates) && g.coordinates.length > 1) return g.coordinates;
+    if (typeof item.extent === "string") {
+      const v = item.extent.split(",").map(parseFloat);
+      if (v.length === 4 && v.every((x) => !isNaN(x))) return [[v[1], v[0]], [v[3], v[2]]];
+    }
+    return null;
   }
 
   async function fetchRoad(road, svc) {
@@ -44,6 +56,25 @@
     } catch (e) {
       return [];
     }
+  }
+
+  /** Route stretches affected by jams/closures, for colouring the route line. */
+  function stretches(route, events) {
+    const cum = route.cum, c = route.coords;
+    if (!cum || !c || c.length < 2) return { type: "FeatureCollection", features: [] };
+    const at = (a) => {
+      let i = 1; while (i < cum.length - 1 && cum[i] < a) i++;
+      const t = Math.max(0, Math.min(1, (a - cum[i - 1]) / ((cum[i] - cum[i - 1]) || 1)));
+      return { i, p: [c[i - 1][0] + (c[i][0] - c[i - 1][0]) * t, c[i - 1][1] + (c[i][1] - c[i - 1][1]) * t] };
+    };
+    const features = [];
+    for (const e of events) {
+      if (e.kind === "warn" || e.from == null) continue;
+      const s = at(e.from), t = at(e.to);
+      const coords = [s.p, ...c.slice(s.i, t.i), t.p];
+      features.push({ type: "Feature", properties: { kind: e.kind, delay: e.delayMin || 0 }, geometry: { type: "LineString", coordinates: coords } });
+    }
+    return { type: "FeatureCollection", features };
   }
 
   /** Events on the given route, sorted by position along it. */
@@ -59,6 +90,14 @@
       const n = TopoNav.nearestOnRoute(route, ev.coord);
       if (n.dist > MAX_DIST) continue;
       ev.along = n.along;
+      // stretch along the route: from the line's ends, else ~1 km up to the reported point
+      let a0 = n.along - (ev.kind === "closure" ? 300 : 1000), a1 = n.along + 100;
+      if (ev.line) {
+        const ends = [ev.line[0], ev.line[ev.line.length - 1]].map((p) => TopoNav.nearestOnRoute(route, p)).filter((x) => x.dist < 600);
+        if (ends.length === 2) { a0 = Math.min(ends[0].along, ends[1].along); a1 = Math.max(ends[0].along, ends[1].along); }
+        if (a1 - a0 < 200) { a0 -= 200; a1 += 100; }
+      }
+      ev.from = Math.max(0, a0); ev.to = a1;
       out.push(ev);
     }
     return out.sort((a, b) => a.along - b.along);
@@ -87,5 +126,5 @@
     };
   }
 
-  window.TopoTraffic = { forRoute, summary, geojson };
+  window.TopoTraffic = { forRoute, summary, geojson, stretches };
 })();

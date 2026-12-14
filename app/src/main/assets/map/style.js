@@ -424,6 +424,7 @@
         },
         route: { type: "geojson", data: { type: "FeatureCollection", features: [] } },
         routealt: { type: "geojson", data: { type: "FeatureCollection", features: [] } },
+        routejam: { type: "geojson", data: { type: "FeatureCollection", features: [] } },
         me: { type: "geojson", data: { type: "FeatureCollection", features: [] } },
         traffic: { type: "geojson", data: { type: "FeatureCollection", features: [] } },
         hiking: { type: "geojson", data: { type: "FeatureCollection", features: [] } },
@@ -537,6 +538,16 @@
           id: "route-line", type: "line", source: "route",
           layout: { "line-cap": "round", "line-join": "round" },
           paint: { "line-width": w([6, 2.5, 14, 6, 18, 18]) },
+        },
+        // traffic on the route: the affected stretch recoloured (jam orange→red by delay, closure dark red)
+        {
+          id: "routejam-line", type: "line", source: "routejam",
+          layout: { "line-cap": "round", "line-join": "round" },
+          paint: {
+            "line-width": w([6, 2.5, 14, 6, 18, 18]),
+            "line-color": ["match", ["get", "kind"], "closure", "#9b1c1c",
+              ["interpolate", ["linear"], ["get", "delay"], 0, "#f08c00", 10, "#e8590c", 20, "#e03131"]],
+          },
         },
         {
           id: "backcountry-line", type: "line", source: "backcountry",

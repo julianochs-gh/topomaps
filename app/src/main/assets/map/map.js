@@ -501,6 +501,8 @@
     state.trafficText = "";
     const src = map.getSource("traffic");
     if (src) src.setData({ type: "FeatureCollection", features: [] });
+    const js = map.getSource("routejam");
+    if (js) js.setData({ type: "FeatureCollection", features: [] });
     $("traffic-chip").hidden = true;
     $("s-traffic").hidden = true;
     if (CAR && bridge && bridge.onTrafficAhead) bridge.onTrafficAhead("");
@@ -515,6 +517,8 @@
     state.traffic = events;
     const src = map.getSource("traffic");
     if (src) src.setData(TopoTraffic.geojson(events));
+    const js = map.getSource("routejam");
+    if (js) try { js.setData(TopoTraffic.stretches(r, events)); } catch (e) { console.warn("jam", e); }
     const sum = TopoTraffic.summary(events);
     $("s-traffic").textContent = sum ? "⚠ " + sum : "";
     $("s-traffic").hidden = !sum;
