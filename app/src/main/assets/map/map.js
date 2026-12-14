@@ -1162,7 +1162,7 @@
   }
 
   const fmt = (v) => (Math.round(v * 10) / 10).toFixed(1).replace(".", ",") + "×";
-  const RANGES = ["contourWidth", "contourOpacity", "roadWidth", "exaggeration", "navPitch", "browsePitch", "snowline", "navZoom"];
+  const RANGES = ["contourWidth", "carContourWidth", "contourOpacity", "roadWidth", "exaggeration", "navPitch", "browsePitch", "snowline", "navZoom"];
   const fmtOf = (k, v) => (k.endsWith("Pitch") ? Math.round(v) + "°" : k === "snowline" ? Math.round(v) + " m"
     : k === "navZoom" ? String(v).replace(".", ",") : fmt(v));
   const SEGS = ["contourSpacing", "theme", "placeLevel"];

@@ -184,6 +184,7 @@
   // ---------- user settings ----------
   const DEFAULTS = {
     contourWidth: 1,      // multiplier
+    carContourWidth: 3,   // contour line width in Android Auto (screen is further away)
     contourOpacity: 1,    // multiplier
     contourSpacing: 1,    // 0.5 fine, 1 normal, 2 coarse
     contourLabels: true,
@@ -214,6 +215,9 @@
     accent: "teal",
   };
   const KEY = "topo.settings.v1";
+  const IS_CAR = /[?&]mode=car/.test(location.search);
+  const cw = (s) => (IS_CAR ? s.carContourWidth ?? 3 : s.contourWidth);
+
   function loadSettings() {
     try { return Object.assign({}, DEFAULTS, JSON.parse(localStorage.getItem(KEY) || "{}")); }
     catch (e) { return Object.assign({}, DEFAULTS); }
@@ -263,11 +267,11 @@
       bg: { "background-color": P.bg },
       "contour-minor": {
         "line-color": snowy(s, P, rgba(P.contour, P.minorA * s.contourOpacity)),
-        "line-width": ["interpolate", ["linear"], ["zoom"], 9, 0.4 * s.contourWidth, 15, 0.9 * s.contourWidth],
+        "line-width": ["interpolate", ["linear"], ["zoom"], 9, 0.4 * cw(s), 15, 0.9 * cw(s)],
       },
       "contour-major": {
         "line-color": snowy(s, P, rgba(P.contour, P.majorA * s.contourOpacity)),
-        "line-width": ["interpolate", ["linear"], ["zoom"], 7, 0.5 * s.contourWidth, 15, 1.4 * s.contourWidth],
+        "line-width": ["interpolate", ["linear"], ["zoom"], 7, 0.5 * cw(s), 15, 1.4 * cw(s)],
       },
       "road-tunnel": { "line-color": P.tunnel, "line-width": w([11, 0.6, 18, 10], s.roadWidth) },
       "route-casing": { "line-color": P.routeCasing },
