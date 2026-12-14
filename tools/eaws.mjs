@@ -2,8 +2,8 @@
 // Source: EAWS regions project (CC BY 4.0) – https://gitlab.com/eaws/eaws-regions
 // Usage: node tools/eaws.mjs <out.json>
 import { execSync } from "node:child_process";
-import { mkdtempSync, readdirSync, readFileSync, writeFileSync, statSync, existsSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync, statSync, existsSync } from "node:fs";
+import { join, dirname } from "node:path";
 import { tmpdir } from "node:os";
 
 const out = process.argv[2];
@@ -74,6 +74,7 @@ for (const f of files) {
   }
 }
 const fc = { type: "FeatureCollection", attribution: "EAWS regions, CC BY 4.0", features: [...seen.values()] };
+mkdirSync(dirname(out), { recursive: true });
 writeFileSync(out, JSON.stringify(fc));
 console.log("regions:", fc.features.length, "bytes:", statSync(out).size);
 if (fc.features.length < 100) process.exit(1);

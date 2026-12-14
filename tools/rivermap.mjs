@@ -7,7 +7,12 @@ import path from "node:path";
 
 const out = process.argv[2] || "app/src/main/assets/map/data/whitewater.json";
 const UA = { "User-Agent": "TopoMaps/0.3 (+https://github.com/julianochs-gh/topomaps)" };
-const get = async (u) => { const r = await fetch(u, { headers: UA }); if (!r.ok) throw new Error(u + " " + r.status); return r.json(); };
+const get = async (u) => {
+  for (let i = 0; ; i++) { // the server sometimes times out: three tries
+    try { const r = await fetch(u, { headers: UA }); if (!r.ok) throw new Error(u + " " + r.status); return await r.json(); }
+    catch (e) { if (i >= 2) throw e; console.log("retry", u, e.message); await new Promise((res) => setTimeout(res, 5000 * (i + 1))); }
+  }
+};
 
 const extract = await get("https://rivermap.org/public/ODBL/extract.json");
 const pathsExport = await get("https://api.rivermap.org/v3/sections/paths/export");
