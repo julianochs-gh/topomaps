@@ -54,6 +54,9 @@ function simplify(pts, tol) {
 const simpPoly = (poly) => poly.map((ring) => simplify(ring, 0.002)).filter(Boolean);
 
 const today = new Date().toISOString().slice(0, 10);
+{ const j0 = JSON.parse(readFileSync(files[0], "utf8")); console.log("sample file", files[0].split("/").slice(-3).join("/"), "type", j0.type, "n", (j0.features || []).length,
+  "props", JSON.stringify((j0.features || [])[0] && j0.features[0].properties), "geom", (j0.features || [])[0] && j0.features[0].geometry && j0.features[0].geometry.type); }
+const why = {};
 const seen = new Map();
 for (const f of files) {
   let j;
@@ -61,20 +64,21 @@ for (const f of files) {
   for (const ft of j.features || []) {
     const p = ft.properties || {};
     const id = p.id;
-    if (!id || !ft.geometry) continue;
-    if (p.end_date && p.end_date < today) continue;       // retired region outline
-    if (p.start_date && p.start_date > today) continue;
+    if (!id || !ft.geometry) { why.noid = (why.noid || 0) + 1; continue; }
+    if (p.end_date && p.end_date < today) { why.ended = (why.ended || 0) + 1; continue; }       // retired region outline
+    if (p.start_date && p.start_date > today) { why.future = (why.future || 0) + 1; continue; }
     const g = ft.geometry;
     let coords;
     if (g.type === "Polygon") coords = [simpPoly(g.coordinates)].filter((x) => x.length);
     else if (g.type === "MultiPolygon") coords = g.coordinates.map(simpPoly).filter((x) => x.length);
-    else continue;
-    if (!coords.length) continue;
+    else { why.geom = (why.geom || 0) + 1; continue; }
+    if (!coords.length) { why.empty = (why.empty || 0) + 1; continue; }
     seen.set(id, { type: "Feature", properties: { id }, geometry: { type: "MultiPolygon", coordinates: coords } });
   }
 }
 const fc = { type: "FeatureCollection", attribution: "EAWS regions, CC BY 4.0", features: [...seen.values()] };
 mkdirSync(dirname(out), { recursive: true });
 writeFileSync(out, JSON.stringify(fc));
+console.log("skipped:", JSON.stringify(why));
 console.log("regions:", fc.features.length, "bytes:", statSync(out).size);
 if (fc.features.length < 100) process.exit(1);
