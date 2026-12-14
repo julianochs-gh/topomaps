@@ -192,6 +192,7 @@
     carTerrain: false,    // real 3D terrain in Android Auto (heavy; tilt works without it)
     exaggeration: 1.5,    // terrain exaggeration
     navPitch: 62,         // camera tilt while navigating in 3D (degrees)
+    navLite: true,        // lighter map while navigating: closer horizon, coarser terrain, fewer details
     browsePitch: 55,      // camera tilt in 3D while exploring
     slope: false,         // snowboard slope classes
     slopeSnowOnly: true,  // only above the snow line
@@ -412,6 +413,14 @@
           tiles: [demSource.sharedDemProtocolUrl],
           tileSize: 256,
           maxzoom: 13,
+        },
+        // coarse elevation for 3D while navigating (far fewer tiles to load and mesh)
+        "dem-lite": {
+          type: "raster-dem",
+          encoding: "terrarium",
+          tiles: [demSource.sharedDemProtocolUrl],
+          tileSize: 256,
+          maxzoom: 11,
         },
         route: { type: "geojson", data: { type: "FeatureCollection", features: [] } },
         routealt: { type: "geojson", data: { type: "FeatureCollection", features: [] } },

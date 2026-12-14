@@ -126,12 +126,14 @@
     if (b && !state.navigating) b.setAttribute("aria-pressed", on ? "true" : "false");
     if (!state.styleReady) return;
     try {
-      map.setTerrain(on ? { source: "dem", exaggeration: settings.exaggeration } : null);
+      const lite = state.navigating && settings.navLite && map.getSource("dem-lite");
+      map.setTerrain(on ? { source: lite ? "dem-lite" : "dem", exaggeration: settings.exaggeration } : null);
     } catch (e) { console.warn("terrain", e); }
   }
 
   function targetPitch() {
-    if (state.navigating) return settings.nav3d ? settings.navPitch : 0; // 3D off = top-down view
+    // 3D off = top-down view; light mode keeps the horizon closer (far fewer tiles at the edge of view)
+    if (state.navigating) return settings.nav3d ? (settings.navLite ? Math.min(settings.navPitch, 55) : settings.navPitch) : 0;
     return state.view3d ? settings.browsePitch : 0;
   }
 
@@ -551,6 +553,7 @@
       if (!on) setManeuverLabel(null);
     }
     if (bridge && bridge.setKeepScreenOn) bridge.setKeepScreenOn(!!on);
+    applyNavLite();
     applyTerrain();
   }
 
@@ -1112,11 +1115,33 @@
   }
 
   // ---------------- Settings ----------------
+  // Lighter map while navigating: fewer pixels, no fine contour lines / labels / outdoor overlays
+  const LITE_HIDE = ["contour-minor", "contour-label", "wmt-hiking", "wmt-mtb", "wmt-cycling", "slope", "peak-label", "outdoor-label"];
+  const liteSaved = {};
+  let liteOn = false;
+  function applyNavLite() {
+    if (!state.styleReady) return;
+    const lite = state.navigating && settings.navLite;
+    try { map.setPixelRatio(Math.min(window.devicePixelRatio || 1, lite ? (CAR ? 1 : 1.25) : (CAR ? 1.25 : 2))); } catch (e) { /* older engine */ }
+    for (const id of LITE_HIDE) {
+      if (!map.getLayer(id)) continue;
+      if (lite) {
+        if (!liteOn) liteSaved[id] = map.getLayoutProperty(id, "visibility") || "visible";
+        map.setLayoutProperty(id, "visibility", "none");
+      } else if (liteOn && liteSaved[id]) map.setLayoutProperty(id, "visibility", liteSaved[id]);
+    }
+    // trail overlays keep querying Overpass while driving: off during light navigation
+    if (overlays.trails) for (const k of ["hiking", "mtb"]) overlays.trails.setEnabled(k, !lite && !!settings[k]);
+    liteOn = lite;
+  }
+
   function applySettings(prev) {
+    if (liteOn) { liteOn = false; for (const id in liteSaved) if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", liteSaved[id]); }
     if (state.styleReady) S.applySettings(map, settings, prev, themeName());
     applyUiTheme();
     applyTerrain();
     applyOverlays();
+    applyNavLite();
     if (state.follow) camera(true);
     else if (want3d()) map.easeTo({ pitch: targetPitch(), duration: 300 });
   }
@@ -1134,7 +1159,7 @@
   const fmtOf = (k, v) => (k.endsWith("Pitch") ? Math.round(v) + "°" : k === "snowline" ? Math.round(v) + " m"
     : k === "navZoom" ? String(v).replace(".", ",") : fmt(v));
   const SEGS = ["contourSpacing", "theme", "placeLevel"];
-  const SWITCHES = ["contourLabels", "nav3d", "placeLabels", "snow", "slope", "slopeSnowOnly", "peakLabels", "water", "hiking", "mtb", "gravel", "roadbike", "whitewater", "navAutoZoom", "carTerrain"];
+  const SWITCHES = ["contourLabels", "nav3d", "placeLabels", "snow", "slope", "slopeSnowOnly", "peakLabels", "water", "hiking", "mtb", "gravel", "roadbike", "whitewater", "navAutoZoom", "carTerrain", "navLite"];
 
   function syncSettingsUi() {
     for (const k of RANGES) {
