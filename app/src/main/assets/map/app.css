@@ -276,3 +276,7 @@ html.car .maplibregl-ctrl-bottom-left { transition: none; }
 
 [hidden] { display: none !important; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+/* Android Auto: traffic as a small note at the right edge, below the action buttons */
+html.car #traffic-chip { top: 84px !important; right: 12px; left: auto; transform: none; max-width: 38%;
+  font-size: 15px; padding: 5px 10px; opacity: .92; position: fixed; z-index: 4; border-radius: 10px; }

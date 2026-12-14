@@ -83,8 +83,8 @@ class NavController(
         renderer.onFollowChanged = { notifyListeners() }
         renderer.onThemeChanged = { notifyListeners() }
         renderer.onPlaces = { json -> parsePlaces(json); notifyListeners() }
-        renderer.onTrafficAhead = { text ->
-            if (text.isNotEmpty() && navigating) CarToast.makeText(car, text, CarToast.LENGTH_LONG).show()
+        renderer.onTrafficAhead = { _ ->
+            // shown as a small note at the map edge (web view); no pop-up toast any more
         }
         scope.launch {
             LocationHub.location.collect { l -> if (l != null) onLocation(l) }

@@ -529,14 +529,12 @@
         text = `${ev.label} in ${N.fmtDist(Math.max(0, ev.along - a))}` + (ev.delayMin ? ` · +${ev.delayMin} min` : "");
       }
     }
-    if (!CAR) {
-      const chip = $("traffic-chip");
-      chip.textContent = text;
-      chip.hidden = !text;
-      if (text) chip.style.top = $("banner").getBoundingClientRect().bottom + 8 + "px";
-    } else if (text !== state.trafficText && bridge && bridge.onTrafficAhead) {
-      bridge.onTrafficAhead(text);
-    }
+    // Phone: chip under the banner. Car: small note at the right edge (no pop-up toast)
+    const chip = $("traffic-chip");
+    if (CAR && chip.parentNode !== document.body) document.body.appendChild(chip); // #ui is hidden in the car
+    chip.textContent = CAR && text ? "⚠ " + text : text;
+    chip.hidden = !text;
+    if (text && !CAR) chip.style.top = $("banner").getBoundingClientRect().bottom + 8 + "px";
     state.trafficText = text;
   }
 
