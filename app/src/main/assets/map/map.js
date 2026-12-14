@@ -117,7 +117,10 @@
 
   // ---------------- 3D ----------------
   // Terrain mesh is expensive: in Android Auto only when explicitly enabled (the tilt stays either way)
-  const want3d = () => (CAR && !settings.carTerrain ? false : (state.navigating ? settings.nav3d : state.view3d));
+  // Terrain mesh: off in the car (unless asked for) and in the light navigation mode – the view is
+  // still tilted, but flat: no camera inside a hill, and much less work per frame
+  const want3d = () => (CAR && !settings.carTerrain ? false
+    : state.navigating ? settings.nav3d && !settings.navLite : state.view3d);
 
   function applyTerrain() {
     const on = want3d();
