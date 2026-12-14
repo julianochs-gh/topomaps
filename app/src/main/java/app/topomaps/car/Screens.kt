@@ -46,15 +46,7 @@ abstract class NavScreen(car: CarContext, protected val nav: NavController) : Sc
 
     protected fun mapActions(): ActionStrip {
         val b = ActionStrip.Builder()
-            .addAction(Action.PAN)
-            .addAction(
-                Action.Builder().setIcon(CarUi.buttonIcon(carContext, R.drawable.ic_zoom_in))
-                    .setOnClickListener { nav.renderer.zoom(1f) }.build()
-            )
-            .addAction(
-                Action.Builder().setIcon(CarUi.buttonIcon(carContext, R.drawable.ic_zoom_out))
-                    .setOnClickListener { nav.renderer.zoom(-1f) }.build()
-            )
+            .addAction(Action.PAN) // zoom +/- are drawn by the map itself (always visible, bottom right)
         if (!nav.renderer.follow) {
             b.addAction(
                 Action.Builder().setIcon(CarUi.buttonIcon(carContext, R.drawable.ic_recenter))
@@ -102,8 +94,8 @@ class MapScreen(car: CarContext, nav: NavController) : NavScreen(car, nav) {
                 b.setNavigationInfo(RoutingInfo.Builder().setLoading(true).build())
             } else {
                 val ri = RoutingInfo.Builder()
-                    .setCurrentStep(CarUi.step(carContext, p.step), CarUi.distance(p.distToStep))
-                p.after?.let { ri.setNextStep(CarUi.step(carContext, it)) }
+                    .setCurrentStep(CarUi.step(carContext, p.step, p.distToStep), CarUi.distance(p.distToStep))
+                p.after?.let { ri.setNextStep(CarUi.step(carContext, it, Double.MAX_VALUE)) }
                 b.setNavigationInfo(ri.build())
                 b.setDestinationTravelEstimate(CarUi.travelEstimate(p.remaining, p.timeRemaining))
             }

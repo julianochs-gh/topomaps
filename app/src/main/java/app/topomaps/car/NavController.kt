@@ -324,7 +324,7 @@ class NavController(
         try {
             val est = CarUi.travelEstimate(p.remaining, p.timeRemaining)
             val trip = Trip.Builder()
-                .addStep(CarUi.step(car, p.step), CarUi.travelEstimate(p.distToStep, 0.0))
+                .addStep(CarUi.step(car, p.step, p.distToStep), CarUi.travelEstimate(p.distToStep, 0.0))
                 .addDestination(
                     Destination.Builder().setName(dest?.name ?: "Ziel").build(),
                     est,

@@ -41,10 +41,14 @@ object CarUi {
         ).setRemainingTimeSeconds(remainingS.toLong().coerceAtLeast(0)).build()
     }
 
-    fun step(ctx: CarContext, s: RouteStep): Step {
+    /** Lanes appear 5 km ahead on the motorway, 1 km elsewhere. */
+    fun laneRange(s: RouteStep): Double =
+        if (s.exits.isNotEmpty() || s.type.contains("ramp") || s.type.contains("fork") || Regex("^A\\s?\\d").containsMatchIn(s.ref)) 5000.0 else 1000.0
+
+    fun step(ctx: CarContext, s: RouteStep, dist: Double = 0.0): Step {
         val b = Step.Builder(cue(s)).setManeuver(maneuver(ctx, s))
         if (s.name.isNotEmpty()) b.setRoad(s.name)
-        if (s.lanes.size > 1 && s.lanes.any { !it.valid }) {
+        if (s.lanes.size > 1 && s.lanes.any { !it.valid } && dist < laneRange(s)) {
             for (l in s.lanes) {
                 val lb = Lane.Builder()
                 val ind = l.indications.ifEmpty { listOf("straight") }

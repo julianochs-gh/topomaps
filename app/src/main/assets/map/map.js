@@ -42,7 +42,7 @@
     fadeDuration: 150,
   });
   map.addControl(new maplibregl.AttributionControl({ compact: true }), "top-right");
-  map.addControl(new maplibregl.ScaleControl({ unit: "metric", maxWidth: 110 }), CAR ? "bottom-left" : "top-left");
+  map.addControl(new maplibregl.ScaleControl({ unit: "metric", maxWidth: 110 }), CAR ? "bottom-right" : "top-left");
   if (!CAR) map.addControl(new maplibregl.NavigationControl({ showZoom: false, visualizePitch: true }), "top-right");
   map.on("styleimagemissing", (e) => {
     if (e.id === "puck" && !map.hasImage("puck")) map.addImage("puck", S.puckImage(S.palette(settings, themeName())), { pixelRatio: 2 });
@@ -119,8 +119,9 @@
   // Terrain mesh is expensive: in Android Auto only when explicitly enabled (the tilt stays either way)
   // Terrain mesh: off in the car (unless asked for) and in the light navigation mode – the view is
   // still tilted, but flat: no camera inside a hill, and much less work per frame
+  // Light navigation: coarse terrain, switched on only once the camera has arrived (so it never ends up inside a hill)
   const want3d = () => (CAR && !settings.carTerrain ? false
-    : state.navigating ? settings.nav3d && !settings.navLite : state.view3d);
+    : state.navigating ? settings.nav3d && (!settings.navLite || state.navTerrainOk) : state.view3d);
 
   function applyTerrain() {
     const on = want3d();
@@ -132,6 +133,21 @@
       const lite = state.navigating && settings.navLite && map.getSource("dem-lite");
       map.setTerrain(on ? { source: lite ? "dem-lite" : "dem", exaggeration: settings.exaggeration } : null);
     } catch (e) { console.warn("terrain", e); }
+    applySky(on || (state.navigating && settings.nav3d));
+    if (state.navigating && settings.navLite && settings.nav3d && !state.navTerrainOk && !CAR) settleNavCamera();
+  }
+
+  // Fog towards the horizon: the 3D effect stays close by, the distance fades into the background
+  function applySky(on) {
+    if (!map.setSky) return;
+    try {
+      const bg = S.palette(settings, themeName()).bg;
+      map.setSky(on ? {
+        "sky-color": bg, "horizon-color": bg, "fog-color": bg,
+        "sky-horizon-blend": 0.6, "horizon-fog-blend": 0.9, "fog-ground-blend": settings.navLite && state.navigating ? 0.35 : 0.7,
+        "atmosphere-blend": 0,
+      } : {});
+    } catch (e) { /* older engine */ }
   }
 
   function targetPitch() {
@@ -318,6 +334,11 @@
     let done = false;
     const check = () => {
       if (!state.navigating || !state.follow || done || performance.now() > until) return;
+      // light mode: first let the flat, tilted view arrive and load, then raise the terrain
+      if (settings.navLite && settings.nav3d && !state.navTerrainOk && !CAR) {
+        if (state.me && map.areTilesLoaded() && !map.isMoving()) { state.navTerrainOk = true; applyTerrain(); }
+        settleT = setTimeout(check, 400); return;
+      }
       if (!map.getTerrain() || !state.me) { settleT = setTimeout(check, 600); return; }
       let e = null;
       try { e = map.queryTerrainElevation(state.me.coord); } catch (err) { /* not ready */ }
@@ -550,6 +571,7 @@
   // ---------------- Navigation (phone UI) ----------------
   const MINOR_ROADS = ["road-path", "road-track", "road-service", "road-minor", "road-tertiary", "road-tunnel"];
   function setNavMode(on) {
+    state.navTerrainOk = false;
     state.navigating = on;
     root.classList.toggle("nav", on);
     if (state.styleReady) {
@@ -608,12 +630,18 @@
       return `<path d="M12 29V${by}L${tx.toFixed(1)} ${ty.toFixed(1)}${h(2.5)}${h(-2.5)}" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>`;
     }).join("") + `</svg>`;
   }
+  // Lanes appear 5 km ahead on the motorway, 1.5 km on country roads, 500 m in town
+  function laneRange(step) {
+    if (step.exits || /ramp|fork/.test(step.type || "") || /^A\s?\d/.test(step.ref || "")) return 5000;
+    const v = state.me && state.me.speed;
+    return v != null && v > 16 ? 1500 : 500;
+  }
   let lanesKey = "";
   function renderLanes(step, dist) {
     const box = $("b-lanes");
     if (!box) return;
     const lanes = step.lanes || [];
-    const show = lanes.length > 1 && lanes.some((l) => !l.valid) && dist < 1500;
+    const show = lanes.length > 1 && lanes.some((l) => !l.valid) && dist < laneRange(step);
     box.hidden = !show;
     const key = show ? lanes.map((l) => l.ind.join("+") + (l.valid ? "1" : "0")).join("|") : "";
     if (key === lanesKey) return;
@@ -1466,10 +1494,12 @@
     if (!CAR) return;
     const c = $("car-ctl");
     c.hidden = false;
-    c.style.left = state.padding.left + 14 + "px";
+    // bottom-right corner: zoom +/- and compass in a column, scale to their left
+    c.style.left = "auto";
+    c.style.right = state.padding.right + 14 + "px";
     c.style.bottom = state.padding.bottom + 14 + "px";
-    const sc = document.querySelector(".maplibregl-ctrl-bottom-left");
-    if (sc) { sc.style.left = state.padding.left + 92 + "px"; sc.style.bottom = state.padding.bottom + 10 + "px"; }
+    const sc = document.querySelector(".maplibregl-ctrl-bottom-right");
+    if (sc) { sc.style.right = state.padding.right + 92 + "px"; sc.style.bottom = state.padding.bottom + 10 + "px"; }
   }
   if (CAR) {
     map.on("rotate", () => { const n = $("cc-needle"); if (n) n.style.transform = `rotate(${-map.getBearing()}deg)`; });

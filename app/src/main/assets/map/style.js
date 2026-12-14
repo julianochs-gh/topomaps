@@ -839,7 +839,16 @@
     const g = c.getContext("2d");
     g.translate(s / 2, s / 2);
     g.beginPath(); g.arc(0, 0, 30, 0, Math.PI * 2); g.fillStyle = rgba(hexRgb(P.route), 0.2); g.fill();
-    g.beginPath(); g.moveTo(0, -30); g.lineTo(20, 22); g.lineTo(0, 12); g.lineTo(-20, 22); g.closePath();
+    // softly rounded arrow: curved tip, round back corners, gentle notch
+    g.beginPath();
+    g.moveTo(-4, -26);
+    g.quadraticCurveTo(0, -33, 4, -26);
+    g.lineTo(19, 15);
+    g.quadraticCurveTo(22, 24, 13, 20);
+    g.quadraticCurveTo(0, 12, -13, 20);
+    g.quadraticCurveTo(-22, 24, -19, 15);
+    g.closePath();
+    g.lineJoin = "round";
     g.fillStyle = P.route; g.fill();
     g.lineWidth = 4; g.strokeStyle = P.puckStroke; g.stroke();
     return g.getImageData(0, 0, s, s);
