@@ -257,6 +257,12 @@
   }
 
   // The routing server sends no alternatives: probe detours through points left/right of the main route
+  function brg(a, b) {
+    const r = Math.PI / 180, y = Math.sin((b[0] - a[0]) * r) * Math.cos(b[1] * r);
+    const x = Math.cos(a[1] * r) * Math.sin(b[1] * r) - Math.sin(a[1] * r) * Math.cos(b[1] * r) * Math.cos((b[0] - a[0]) * r);
+    return (Math.atan2(y, x) / r + 360) % 360;
+  }
+
   async function detours(from, to, mode, best, opts) {
     const d = haversine(from, to);
     const c = Math.cos(((from[1] + to[1]) / 2) * Math.PI / 180);
@@ -369,7 +375,16 @@
           type: s.maneuver.type, modifier: s.maneuver.modifier, exit: s.maneuver.exit,
           name: s.name, ref: s.ref, exits: s.exits, destinations: s.destinations, distance: s.distance, duration: s.duration, at: cum[best],
           last: s.maneuver.type === "arrive" ? li === rt.legs.length - 1 : undefined,
+          bearingBefore: s.maneuver.bearing_before,
+          lanes: ((s.intersections && s.intersections[0] && s.intersections[0].lanes) || []).map((l) => ({ ind: l.indications || [], valid: !!l.valid })),
         };
+        // roundabout: direction of the exit relative to the way in (0 = straight on, 90 = right …)
+        if (/roundabout|rotary/.test(st.type) && st.type.indexOf("exit") !== 0 && st.bearingBefore != null) {
+          const target = cum[best] + (s.distance || 0);
+          let j = best; while (j < coords.length - 1 && cum[j] < target) j++;
+          let k = j; while (k < coords.length - 1 && cum[k] < cum[j] + 25) k++;
+          if (k > j) st.exitAngle = (brg(coords[j], coords[k]) - st.bearingBefore + 720) % 360;
+        }
         st.text = instruction(st);
         st.icon = iconFor(st);
         steps.push(st);

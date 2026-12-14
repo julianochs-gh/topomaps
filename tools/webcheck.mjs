@@ -170,6 +170,10 @@ for (const u of ["https://nominatim.openstreetmap.org/search?q=Kassel&format=jso
     return out;
   });
   console.log("ALTS+GEO:", JSON.stringify(res));
+  console.log("GUIDE:", JSON.stringify(await pg.evaluate(async () => {
+    const r = await TopoNav.route([9.4467, 51.3127], [9.9349, 51.5413], "car");
+    return { ra: r.steps.filter((x) => x.exitAngle != null).map((x) => x.exit + "@" + Math.round(x.exitAngle)), lanes: r.steps.filter((x) => x.lanes && x.lanes.length > 1).length, sample: (r.steps.find((x) => x.lanes && x.lanes.some((l) => !l.valid)) || {}).lanes };
+  })));
   console.log("GEO Bremen all:", JSON.stringify(await pg.evaluate(async () => (await TopoNav.geocode("Bremen ", [9.48, 51.31])).map((x) => `${x.name}|${x.sub}|${x.rank}`))));
   for (const u of ["https://photon.komoot.io/api/?q=Bremen&limit=8&lang=de", "https://photon.komoot.io/api/?q=Bremen&limit=8&lang=de&lat=51.31&lon=9.48&location_bias_scale=0.5&zoom=10"]) {
     try { const j = await (await fetch(u)).json(); console.log("PHOTON RAW", u.slice(30), JSON.stringify(j.features.map((f) => [f.properties.name, f.properties.osm_key, f.properties.osm_value, f.properties.type, f.properties.state]))); } catch (e) { console.log("PHOTON RAW fail", e.message); }

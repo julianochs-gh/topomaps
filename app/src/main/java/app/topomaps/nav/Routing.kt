@@ -32,9 +32,15 @@ data class RouteStep(
     val duration: Double,
     val at: Double,            // distance along route of the maneuver (m)
     val coord: LngLat,
+    /** roundabout: exit direction relative to the way in (0 = straight on, 90 = right …) */
+    val exitAngle: Double? = null,
+    /** lanes at the maneuver, left to right */
+    val lanes: List<LaneInfo> = emptyList(),
 ) {
     val text: String get() = Instructions.text(this)
 }
+
+data class LaneInfo(val indications: List<String>, val valid: Boolean)
 
 class Route(
     val coords: List<LngLat>,
@@ -78,6 +84,12 @@ object Geo {
         val h = sin(dLat / 2).let { it * it } +
             cos(rad(a.lat)) * cos(rad(b.lat)) * sin(dLon / 2).let { it * it }
         return 2 * R * asin(min(1.0, sqrt(h)))
+    }
+
+    fun bearing(a: LngLat, b: LngLat): Double {
+        val y = sin(rad(b.lon - a.lon)) * cos(rad(b.lat))
+        val x = cos(rad(a.lat)) * sin(rad(b.lat)) - sin(rad(a.lat)) * cos(rad(b.lat)) * cos(rad(b.lon - a.lon))
+        return (Math.toDegrees(Math.atan2(y, x)) + 360) % 360
     }
 
     /** returns Pair(t in 0..1, distance in m) */
@@ -377,6 +389,21 @@ object Router {
                     duration = st.optDouble("duration", 0.0),
                     at = cum[best],
                     coord = loc,
+                    exitAngle = run {
+                        val t = m.optString("type")
+                        if (!(t.contains("roundabout") || t.contains("rotary")) || t.startsWith("exit") || !m.has("bearing_before")) return@run null
+                        val target = cum[best] + st.optDouble("distance", 0.0)
+                        var j = best; while (j < coords.size - 1 && cum[j] < target) j++
+                        var k = j; while (k < coords.size - 1 && cum[k] < cum[j] + 25) k++
+                        if (k > j) (Geo.bearing(coords[j], coords[k]) - m.optDouble("bearing_before") + 720) % 360 else null
+                    },
+                    lanes = st.optJSONArray("intersections")?.optJSONObject(0)?.optJSONArray("lanes")?.let { la ->
+                        (0 until la.length()).map { i ->
+                            val o = la.getJSONObject(i)
+                            val ind = o.optJSONArray("indications")
+                            LaneInfo((0 until (ind?.length() ?: 0)).map { ind!!.getString(it) }, o.optBoolean("valid"))
+                        }
+                    } ?: emptyList(),
                 )
             }
         }

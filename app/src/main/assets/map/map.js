@@ -573,6 +573,44 @@
     if (step.destinationText && step.type !== "off ramp" && step.type !== "fork") step.destinationText = step.text + " · " + step.destinationText;
   }
 
+  // Roundabout drawn with the real exit: way in from below, counter-clockwise round, out at the exit angle, number inside
+  function roundaboutSvg(a, n) {
+    const cx = 24, cy = 21, r = 9, rad = (d) => d * Math.PI / 180;
+    const ex = cx + r * Math.sin(rad(a)), ey = cy - r * Math.cos(rad(a));
+    const ox = cx + 20 * Math.sin(rad(a)), oy = cy - 20 * Math.cos(rad(a));
+    const sweep = (180 - a + 360) % 360;
+    const head = (d) => `M${ox.toFixed(1)} ${oy.toFixed(1)}l${(7 * Math.sin(rad(a + d))).toFixed(1)} ${(-7 * Math.cos(rad(a + d))).toFixed(1)}`;
+    return `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="currentColor" stroke-width="3" opacity=".3"/>` +
+      `<path fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" d="M24 45V${cy + r}` +
+      `A${r} ${r} 0 ${sweep > 180 ? 1 : 0} 0 ${ex.toFixed(1)} ${ey.toFixed(1)}L${ox.toFixed(1)} ${oy.toFixed(1)}${head(150)}${head(-150)}"/>` +
+      (n ? `<text x="${cx}" y="${cy + 4}" text-anchor="middle" font-size="11" font-weight="800" fill="currentColor">${n}</text>` : "");
+  }
+
+  // Lane guidance: one arrow per lane, the lanes to use lit up (only shortly before the maneuver)
+  const LANE_ANGLE = { straight: 0, none: 0, "slight right": 45, right: 90, "sharp right": 135, uturn: -180, "slight left": -45, left: -90, "sharp left": -135, "merge to left": -30, "merge to right": 30 };
+  function laneSvg(ind) {
+    const list = ind.length ? ind : ["straight"];
+    return `<svg viewBox="0 0 24 30">` + list.map((d) => {
+      const a = (LANE_ANGLE[d] ?? 0) * Math.PI / 180;
+      if (d === "uturn") return `<path d="M15 28V12a4 4 0 00-8 0v8M4 17l3 4 3-4" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>`;
+      const bx = 12, by = 16, tx = bx + 10 * Math.sin(a), ty = by - 10 * Math.cos(a);
+      const h = (s) => `L${(tx + 5 * Math.sin(a + s)).toFixed(1)} ${(ty - 5 * Math.cos(a + s)).toFixed(1)}M${tx.toFixed(1)} ${ty.toFixed(1)}`;
+      return `<path d="M12 29V${by}L${tx.toFixed(1)} ${ty.toFixed(1)}${h(2.5)}${h(-2.5)}" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>`;
+    }).join("") + `</svg>`;
+  }
+  let lanesKey = "";
+  function renderLanes(step, dist) {
+    const box = $("b-lanes");
+    if (!box) return;
+    const lanes = step.lanes || [];
+    const show = lanes.length > 1 && lanes.some((l) => !l.valid) && dist < 1500;
+    box.hidden = !show;
+    const key = show ? lanes.map((l) => l.ind.join("+") + (l.valid ? "1" : "0")).join("|") : "";
+    if (key === lanesKey) return;
+    lanesKey = key;
+    box.innerHTML = show ? lanes.map((l) => `<span class="ln${l.valid ? " on" : ""}">${laneSvg(l.ind)}</span>`).join("") : "";
+  }
+
   function progress(p) {
     if (!p || !p.step) return;
     labelForStep(p.step);
@@ -581,7 +619,8 @@
     $("b-dist").textContent = N.fmtDist(p.distToStep);
     renderSigns(p.step);
     $("b-instr").textContent = p.step.destinationText || p.step.text;
-    $("b-icon").innerHTML = `<use href="#m-${p.step.icon}"/>`;
+    $("b-icon").innerHTML = p.step.icon === "roundabout" && p.step.exitAngle != null ? roundaboutSvg(p.step.exitAngle, p.step.exit) : `<use href="#m-${p.step.icon}"/>`;
+    renderLanes(p.step, p.distToStep);
     const eta = new Date(Date.now() + p.timeRemaining * 1000);
     $("s-title").textContent = `${N.fmtClock(eta)} Ankunft`;
     $("s-sub").textContent = `${N.fmtDist(p.remaining)} · ${N.fmtDur(p.timeRemaining)}`;
