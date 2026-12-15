@@ -388,7 +388,7 @@
   function updateWxPanel() {
     const p = $("wx-panel");
     if (!p) return;
-    const show = !!settings.snowfall && !CAR && !state.navigating && $("sheet").hidden && $("results").hidden;
+    const show = !!settings.snowfall && !CAR && !state.navigating && $("sheet").hidden && $("results").hidden && (!$("layers-panel") || $("layers-panel").hidden);
     p.hidden = !show;
     if (!show) { stopWx(); return; }
     const sn = overlays.snowfall, h = +$("wx-hour").value;
@@ -407,7 +407,7 @@
     if (!$("wx-panel")) return;
     // hide while a place/route sheet or search results take the bottom of the screen
     const mo = new MutationObserver(() => updateWxPanel());
-    for (const id of ["sheet", "results"]) if ($(id)) mo.observe($(id), { attributes: true, attributeFilter: ["hidden"] });
+    for (const id of ["sheet", "results", "layers-panel"]) if ($(id)) mo.observe($(id), { attributes: true, attributeFilter: ["hidden"] });
     $("wx-hour").addEventListener("input", () => { stopWx(); setWxHour(+$("wx-hour").value); });
     $("wx-play").addEventListener("click", () => {
       if (wxTimer) { stopWx(); return; }
@@ -418,7 +418,63 @@
     });
   }
 
+  // ---- Quick layer toggles (layers panel + snowflake button); detailed sliders stay in the settings ----
+  const QUICK = [
+    ["hiking", "Wandern", '<path d="M13 4a1.6 1.6 0 1 0 0-.1M9 21l2.5-7 2.5 2v5M10 9l3-1.5 2 3 3 1M11.5 14 10 9l-3 3"/>'],
+    ["mtb", "MTB", '<circle cx="6" cy="16" r="3.5"/><circle cx="18" cy="16" r="3.5"/><path d="M6 16l4-7h5l3 7M10 9 9 6H7M15 9l-1-3h2"/>'],
+    ["gravel", "Gravel", '<path d="M3 19c3-3 5-3 8 0s5 3 10 0"/><circle cx="7" cy="12" r="1"/><circle cx="12" cy="9" r="1"/><circle cx="17" cy="12" r="1"/><circle cx="10" cy="14" r=".8"/>'],
+    ["roadbike", "Rennrad", '<circle cx="6" cy="16" r="3.5"/><circle cx="18" cy="16" r="3.5"/><path d="M6 16l5-7h6M11 9l7 7M15 6h3"/>'],
+    ["forest", "Wald", '<path d="M8 21v-4M8 17 4 17l4-6-3 0 3-6 3 6h-3l4 6z"/><path d="M17 21v-3M17 18h-4l4-7 4 7z"/>'],
+    ["water", "Gewässer", '<path d="M2 15c3-2 4-2 7 0s4 2 7 0 4-2 6 0"/><path d="M2 19c3-2 4-2 7 0s4 2 7 0 4-2 6 0"/><path d="M12 3c2.5 3 3.5 5 3.5 6.5a3.5 3.5 0 0 1-7 0C8.5 8 9.5 6 12 3z"/>'],
+    ["whitewater", "Wildwasser", '<path d="M3 17c2-1 3 1 5 0s3-3 5-2 3 3 5 2 2-1 3-1"/><path d="M5 12l4-5 3 3 2-2 5 5"/>'],
+    ["snow", "Schnee", '<path d="M2 20 9 8l4 6 3-4 6 10z"/><path d="M7.3 11 9 8l2 3-1.5 1-1-1z" fill="currentColor"/>'],
+    ["slope", "Hangneigung", '<path d="M3 20 21 6v14z"/><path d="M15 20a6 6 0 0 0-2-4.5"/>'],
+    ["avalanche", "Lawinen", '<path d="M12 3 2 20h20z"/><path d="M12 10v4.5M12 17.2v.3"/>'],
+    ["snowfall", "Neuschnee", '<path d="M12 3v18M4.2 7.5l15.6 9M4.2 16.5l15.6-9"/>'],
+  ];
+  function initLayersPanel() {
+    if (CAR || !$("layers-panel")) return;
+    const grid = $("lp-grid"), legends = $("lp-legends");
+    for (const [key, label, icon] of QUICK) {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "lp-tile"; b.dataset.key = key;
+      b.innerHTML = `<svg viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${icon}</g></svg><span>${label}</span>`;
+      b.addEventListener("click", () => setSetting(key, !settings[key]));
+      grid.appendChild(b);
+      // the switch leaves the settings; its legend/notes move here
+      const input = $("st-" + key), row = input && input.closest(".set-row");
+      if (!row) continue;
+      row.classList.add("moved");
+      const box = document.createElement("div");
+      box.className = "lp-legend"; box.dataset.key = key;
+      box.innerHTML = `<div class="lp-ltitle">${label}</div>`;
+      let n = row.nextElementSibling;
+      while (n && (n.classList.contains("legend") || n.classList.contains("note") || n.classList.contains("set-hint"))) {
+        const next = n.nextElementSibling; box.appendChild(n); n = next;
+      }
+      if (box.children.length > 1) legends.appendChild(box);
+    }
+    // group headings left without any visible row disappear
+    for (const g of document.querySelectorAll(".set-group")) {
+      let n = g.nextElementSibling, any = false;
+      while (n && !n.classList.contains("set-group")) { if (!n.classList.contains("moved") && !n.hidden) any = true; n = n.nextElementSibling; }
+      g.classList.toggle("moved", !any);
+    }
+    $("btn-layers").addEventListener("click", () => { $("layers-panel").hidden = !$("layers-panel").hidden; syncQuick(); });
+    $("lp-close").addEventListener("click", () => { $("layers-panel").hidden = true; });
+    $("btn-snowfall").addEventListener("click", () => setSetting("snowfall", !settings.snowfall));
+    map.on("movestart", () => { if (!$("layers-panel").hidden && !state.navigating) $("layers-panel").hidden = true; });
+    syncQuick();
+  }
+  function syncQuick() {
+    if (CAR || !$("lp-grid")) return;
+    for (const b of $("lp-grid").children) b.setAttribute("aria-pressed", settings[b.dataset.key] ? "true" : "false");
+    for (const l of $("lp-legends").children) l.hidden = !settings[l.dataset.key];
+    $("btn-snowfall").setAttribute("aria-pressed", settings.snowfall ? "true" : "false");
+  }
+
   function applyOverlays() {
+    syncQuick();
     updateWxPanel();
     applyWhitewater();
     if (overlays.avalanche && overlays.avalanche.on !== !!settings.avalanche) overlays.avalanche.setEnabled(!!settings.avalanche);
@@ -435,6 +491,7 @@
       overlays.snowfall = new TopoConditions.Snowfall(map, (msg) => { if (!CAR) toast(msg); });
       overlays.snowfall.onUpdate = () => updateWxPanel();
       initWxPanel();
+      initLayersPanel();
       applyOverlays();
     } catch (e) { console.error("overlays", e); }
     S.applySettings(map, settings, null, themeName());
