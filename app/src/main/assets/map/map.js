@@ -851,9 +851,13 @@
     const pts = planList().map(pointOf);
     if (pts.some((x) => !x)) { toast("Noch kein Standort – bitte GPS aktivieren oder einen Start wählen"); return; }
     const seq = (state.routeSeq = (state.routeSeq || 0) + 1);
-    if (!$("sheet").hidden) { $("s-sub").textContent = "Route wird berechnet …"; state.alts = []; state.altsPending = false; renderAlts(); }
+    // show the sheet right away, so a slow server never looks like "nothing happened"
+    $("s-title").textContent = d.name;
+    $("s-sub").textContent = "Route wird berechnet …";
+    state.alts = []; state.altsPending = false; renderAlts();
+    $("sheet").hidden = false; $("searchbar").hidden = true;
     try {
-      const r = await N.route(pts, settings.travelMode || "car", { alternatives: true });
+      const r = await N.route(pts, settings.travelMode || "car", { alternatives: true, isCurrent: () => seq === state.routeSeq });
       if (seq !== state.routeSeq) return; // a newer request (e.g. another stop) is under way
       state.alts = [r, ...(r.alternatives || [])];
       state.altIdx = 0;
@@ -888,7 +892,7 @@
       if (seq !== state.routeSeq) return;
       const slow = /abort/i.test(e.message || "");
       toast(slow ? "Der Routenserver antwortet gerade zu langsam – bitte nochmal versuchen" : e.message);
-      if (state.route) $("s-sub").textContent = `${N.fmtDist(state.route.distance)} · ${N.fmtDur(state.route.duration)} (alte Route)`;
+      $("s-sub").textContent = "Route konnte nicht berechnet werden – bitte nochmal versuchen";
     }
   }
 

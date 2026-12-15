@@ -385,3 +385,7 @@ html.nav #btn-snowfall, html.nav #btn-layers, html.nav #layers-panel { display: 
   backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
 }
 #s-alts .alts-wait { flex-basis: 100%; font-size: 12.5px; color: var(--muted); padding: 2px 4px; }
+/* keyboard open (portrait, little height left): buttons out of the way */
+@media (orientation: portrait) and (max-height: 600px) {
+  #fabs, .maplibregl-ctrl-top-right { display: none !important; }
+}

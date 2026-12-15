@@ -295,44 +295,63 @@
   }
 
   // The routing server sends no alternatives: probe detours through points left/right of the main route
-  // Ferry crossings: car ferries (OSM route=ferry, > 15 km) between the two ends, routed via both ports
+  // Ferry crossings: a list of the main European car ferries (ports, typical crossing time in hours).
+  // Built in, so the search needs no slow map query – only the drives to and from the ports are routed.
+  const FERRIES = [
+    ["Hirtshals – Kristiansand", 57.594, 9.963, 58.143, 7.995, 3.25], ["Hirtshals – Larvik", 57.594, 9.963, 59.046, 10.031, 3.75],
+    ["Hirtshals – Langesund", 57.594, 9.963, 59.000, 9.751, 4.5], ["Hirtshals – Stavanger", 57.594, 9.963, 58.972, 5.733, 10.5],
+    ["Hirtshals – Bergen", 57.594, 9.963, 60.392, 5.316, 16.5], ["Frederikshavn – Oslo", 57.441, 10.546, 59.903, 10.743, 9],
+    ["Frederikshavn – Göteborg", 57.441, 10.546, 57.704, 11.913, 3.5], ["Kiel – Oslo", 54.315, 10.143, 59.903, 10.743, 20],
+    ["Kiel – Göteborg", 54.315, 10.143, 57.704, 11.913, 14.5], ["Grenaa – Halmstad", 56.414, 10.926, 56.661, 12.854, 4],
+    ["Helsingør – Helsingborg", 56.036, 12.616, 56.042, 12.693, 0.33], ["Puttgarden – Rødby", 54.500, 11.226, 54.656, 11.354, 0.75],
+    ["Rostock – Gedser", 54.155, 12.106, 54.574, 11.926, 2], ["Rostock – Trelleborg", 54.155, 12.106, 55.367, 13.155, 6],
+    ["Travemünde – Trelleborg", 53.963, 10.871, 55.367, 13.155, 8], ["Travemünde – Malmö", 53.963, 10.871, 55.613, 12.988, 9],
+    ["Travemünde – Helsinki", 53.963, 10.871, 60.157, 25.000, 29], ["Sassnitz – Rønne", 54.511, 13.643, 55.100, 14.690, 3.3],
+    ["Ystad – Rønne", 55.430, 13.830, 55.100, 14.690, 1.3], ["Świnoujście – Ystad", 53.910, 14.250, 55.430, 13.830, 7],
+    ["Gdynia – Karlskrona", 54.530, 18.550, 56.160, 15.590, 10.5], ["Strömstad – Sandefjord", 58.940, 11.170, 59.130, 10.220, 2.5],
+    ["Moss – Horten", 59.430, 10.660, 59.410, 10.480, 0.5], ["Helsinki – Tallinn", 60.157, 25.000, 59.440, 24.770, 2],
+    ["Stockholm – Helsinki", 59.320, 18.100, 60.157, 25.000, 16], ["Kapellskär – Naantali", 59.720, 19.070, 60.470, 22.020, 9],
+    ["Calais – Dover", 50.968, 1.866, 51.126, 1.330, 1.5], ["Dunkerque – Dover", 51.030, 2.200, 51.126, 1.330, 2],
+    ["Hoek van Holland – Harwich", 51.980, 4.120, 51.947, 1.288, 7], ["Rotterdam – Hull", 51.950, 4.120, 53.740, -0.280, 11],
+    ["IJmuiden – Newcastle", 52.460, 4.600, 55.000, -1.440, 16], ["Cherbourg – Portsmouth", 49.650, -1.620, 50.810, -1.090, 3],
+    ["Caen – Portsmouth", 49.280, -0.250, 50.810, -1.090, 6], ["Roscoff – Plymouth", 48.720, -3.970, 50.360, -4.150, 6],
+    ["Holyhead – Dublin", 53.310, -4.630, 53.350, -6.200, 3.25], ["Cairnryan – Belfast", 54.970, -5.020, 54.620, -5.890, 2.25],
+    ["Cherbourg – Rosslare", 49.650, -1.620, 52.250, -6.340, 18],
+    ["Genova – Olbia", 44.410, 8.920, 40.920, 9.510, 10], ["Livorno – Olbia", 43.550, 10.300, 40.920, 9.510, 7],
+    ["Civitavecchia – Olbia", 42.090, 11.790, 40.920, 9.510, 6], ["Piombino – Portoferraio", 42.930, 10.550, 42.810, 10.320, 1],
+    ["Livorno – Bastia", 43.550, 10.300, 42.700, 9.450, 4], ["Nice – Bastia", 43.690, 7.290, 42.700, 9.450, 6],
+    ["Marseille – Ajaccio", 43.310, 5.360, 41.920, 8.740, 12], ["Toulon – Ajaccio", 43.120, 5.930, 41.920, 8.740, 10],
+    ["Genova – Palermo", 44.410, 8.920, 38.130, 13.370, 20], ["Napoli – Palermo", 40.840, 14.270, 38.130, 13.370, 10],
+    ["Villa San Giovanni – Messina", 38.220, 15.630, 38.190, 15.560, 0.5], ["Ancona – Split", 43.620, 13.510, 43.500, 16.440, 10],
+    ["Ancona – Igoumenitsa", 43.620, 13.510, 39.500, 20.260, 16], ["Bari – Igoumenitsa", 41.140, 16.860, 39.500, 20.260, 10],
+    ["Brindisi – Igoumenitsa", 40.640, 17.950, 39.500, 20.260, 8], ["Barcelona – Palma", 41.370, 2.180, 39.560, 2.630, 7.5],
+    ["Valencia – Palma", 39.450, -0.320, 39.560, 2.630, 7.5], ["Dénia – Ibiza", 38.840, 0.110, 38.910, 1.440, 2],
+    ["Algeciras – Tanger Med", 36.130, -5.430, 35.890, -5.500, 1.5], ["Tarifa – Tanger", 36.010, -5.600, 35.790, -5.810, 1],
+  ];
   async function ferries(from, to, best, opts) {
-    if (!window.TopoTrails || !TopoTrails.overpass) return [];
     const d = haversine(from, to);
     if (d < 60000) return [];
-    const pad = Math.min(3, d / 111320 * 0.35);
-    const s = Math.min(from[1], to[1]) - pad, n = Math.max(from[1], to[1]) + pad;
-    const w = Math.min(from[0], to[0]) - pad * 1.6, e = Math.max(from[0], to[0]) + pad * 1.6;
-    // only lines explicitly open to cars (passenger-only boats, e.g. to Helgoland, are left out)
-    const bb = `(if: length() > 15000)(${s.toFixed(3)},${w.toFixed(3)},${n.toFixed(3)},${e.toFixed(3)})`;
-    const q = `[out:json][timeout:40];(way["route"="ferry"]["motor_vehicle"="yes"]${bb};way["route"="ferry"]["motorcar"="yes"]${bb};);out tags geom;`;
-    const j = await TopoTrails.overpass(q);
     const cands = [];
-    for (const el of (j && j.elements) || []) {
-      const g = el.geometry;
-      if (!g || g.length < 2) continue;
-      const a = [g[0].lon, g[0].lat], b = [g[g.length - 1].lon, g[g.length - 1].lat];
-      for (const [p, q2] of [[a, b], [b, a]]) {
+    for (const [name, la1, lo1, la2, lo2, h] of FERRIES) {
+      for (const [p, q2] of [[[lo1, la1], [lo2, la2]], [[lo2, la2], [lo1, la1]]]) {
         const dp = haversine(from, p), dq = haversine(q2, to);
-        if (dp > d || dq > d) continue;               // port behind us or beyond the goal
-        // rough travel time: roads ~1.3× straight line at ~80 km/h, crossing from its duration tag or ~30 km/h, +1 h boarding
-        const crossing = parseDur(el.tags && el.tags.duration) || haversine(p, q2) / 8.3;
-        const score = ((dp + dq) * 1.3) / 22 + crossing + 3600;
-        if (dp + dq > d * 1.6) continue;
-        const line = g.map((x) => [x.lon, x.lat]);
-        cands.push({ p, q: q2, score, name: el.tags && (el.tags.name || el.tags.ref), line: p === a ? line : line.slice().reverse(),
-          dur: el.tags && el.tags.duration });
+        if (dp > d || dq > d || dp + dq > d * 1.6) continue;   // port behind us or far off the way
+        // rough travel time: roads ~1.3× straight line at ~80 km/h, + crossing + 1 h boarding
+        const score = ((dp + dq) * 1.3) / 22 + h * 3600 + 3600;
+        cands.push({ p, q: q2, score, name, line: [p, q2], dur: h * 3600 });
       }
     }
+    // only crossings that could compete with driving round
+    for (let i = cands.length - 1; i >= 0; i--) if (cands[i].score > best.duration * 1.6) cands.splice(i, 1);
     cands.sort((x, y) => x.score - y.score);
     const pick = [];
     for (const c of cands) {
-      if (pick.length >= 6) break;
+      if (pick.length >= 3) break;
       if (pick.some((o) => haversine(o.p, c.p) < 15000 && haversine(o.q, c.q) < 15000)) continue;
       pick.push(c);
     }
     const out = [], got = [];
-    ferries.debug = { found: ((j && j.elements) || []).length, cands: cands.length, tried: pick.map((c) => c.name), errors: [] };
+    ferries.debug = { cands: cands.length, tried: pick.map((c) => c.name), errors: [] };
     // Built from three parts – drive to the port, the crossing (OSM line), drive on from the other port –
     // so only short legs are routed (shared legs are reused)
     const legs = new Map();
@@ -342,6 +361,7 @@
       return legs.get(k);
     };
     for (let i = 0; i < pick.length; i += 2) {
+      if (opts.isCurrent && !opts.isCurrent()) return []; // a newer route request took over
       const part = await Promise.all(pick.slice(i, i + 2).map(async (c) => {
         try {
           const [A, B] = await Promise.all([leg(from, c.p), leg(c.q, to)]);
@@ -377,7 +397,7 @@
     let len = 0;
     for (let i = 1; i < line.length; i++) len += haversine(line[i - 1], line[i]);
     // crossing time from the OSM duration tag, else ~30 km/h, plus an hour for boarding
-    const ferryDur = (parseDur(c.dur) || len / 8.3) + 3600;
+    const ferryDur = (typeof c.dur === "number" ? c.dur : parseDur(c.dur) || len / 8.3) + 3600;
     const coords = A.coords.concat(line, B.coords);
     const cum = [0];
     for (let i = 1; i < coords.length; i++) cum.push(cum[i - 1] + haversine(coords[i - 1], coords[i]));
