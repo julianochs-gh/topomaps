@@ -388,7 +388,7 @@
   function updateWxPanel() {
     const p = $("wx-panel");
     if (!p) return;
-    const show = !!settings.snowfall && !CAR && !state.navigating;
+    const show = !!settings.snowfall && !CAR && !state.navigating && $("sheet").hidden && $("results").hidden;
     p.hidden = !show;
     if (!show) { stopWx(); return; }
     const sn = overlays.snowfall, h = +$("wx-hour").value;
@@ -405,6 +405,9 @@
   function stopWx() { clearInterval(wxTimer); wxTimer = null; const b = $("wx-play"); if (b) b.textContent = "▶"; }
   function initWxPanel() {
     if (!$("wx-panel")) return;
+    // hide while a place/route sheet or search results take the bottom of the screen
+    const mo = new MutationObserver(() => updateWxPanel());
+    for (const id of ["sheet", "results"]) if ($(id)) mo.observe($(id), { attributes: true, attributeFilter: ["hidden"] });
     $("wx-hour").addEventListener("input", () => { stopWx(); setWxHour(+$("wx-hour").value); });
     $("wx-play").addEventListener("click", () => {
       if (wxTimer) { stopWx(); return; }

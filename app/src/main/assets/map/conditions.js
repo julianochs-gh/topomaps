@@ -111,7 +111,8 @@
   const SNOW_STOPS = [[0.5, [180, 220, 255, 0]], [1, [170, 210, 255, 110]], [5, [90, 160, 255, 150]],
     [15, [120, 90, 230, 170]], [30, [200, 70, 200, 185]], [60, [255, 255, 255, 200]]];
   function snowColor(cm) {
-    if (!(cm >= SNOW_STOPS[0][0])) return [0, 0, 0, 0];
+    // transparent pixels keep a light colour: blending towards them never gives dark fringes
+    if (!(cm >= SNOW_STOPS[0][0])) return [228, 234, 242, 0];
     for (let i = 1; i < SNOW_STOPS.length; i++) {
       const [b, cb] = SNOW_STOPS[i], [a, ca] = SNOW_STOPS[i - 1];
       if (cm <= b) { const t = (cm - a) / (b - a); return ca.map((v, k) => v + (cb[k] - v) * t); }
@@ -196,7 +197,7 @@
       const g = this.grid, m = this.map;
       if (!g) return;
       // bilinear interpolation of the 9×9 grid onto a small canvas, stretched over the area
-      const W = 160, H = 160;
+      const W = Math.min(640, g.NX * 24), H = Math.min(640, g.NY * 24);
       const c = document.createElement("canvas"); c.width = W; c.height = H;
       const ctx = c.getContext("2d"), img = ctx.createImageData(W, H);
       // hour === null: total of the next 24 h; otherwise that hour's clouds + snowfall rate (animation)
@@ -209,9 +210,15 @@
           const fx = x / (W - 1) * (g.NX - 1), i0 = Math.min(g.NX - 2, Math.floor(fx)), tx = fx - i0;
           const cm = (v(i0, j0) * (1 - tx) + v(i0 + 1, j0) * tx) * (1 - ty) + (v(i0, j0 + 1) * (1 - tx) + v(i0 + 1, j0 + 1) * tx) * ty;
           let col = snowColor(cm);
-          if (h != null && col[3] < 60) {
+          if (h != null) {
+            // clouds: soft veil that fades in smoothly from 20 % to full cover, snow blended on top
             const cc = (cl(i0, j0) * (1 - tx) + cl(i0 + 1, j0) * tx) * (1 - ty) + (cl(i0, j0 + 1) * (1 - tx) + cl(i0 + 1, j0 + 1) * tx) * ty;
-            if (cc > 25) col = [228, 234, 242, Math.min(120, (cc - 25) * 1.6)]; // clouds
+            let t = Math.max(0, Math.min(1, (cc - 20) / 80)); t = t * t * (3 - 2 * t);
+            const ca = 115 * t, sa = col[3], a = sa + ca * (1 - sa / 255);
+            if (a > 0) {
+              const mix = (k, cloudV) => (col[k] * sa + cloudV * ca * (1 - sa / 255)) / a;
+              col = [mix(0, 228), mix(1, 234), mix(2, 242), a];
+            } else col = [228, 234, 242, 0];
           }
           const k = (y * W + x) * 4;
           img.data[k] = col[0]; img.data[k + 1] = col[1]; img.data[k + 2] = col[2]; img.data[k + 3] = col[3];
