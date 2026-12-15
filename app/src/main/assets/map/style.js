@@ -215,6 +215,7 @@
     placeLevel: 2,        // 1 big cities, 2 + towns, 3 + villages, 4 everything
     travelMode: "car",    // car | bike | foot
     theme: "dark",        // dark | light | auto
+    carTheme: "sun",      // Android Auto: "sun" = light by day, dark after sunset; "phone" = as on the phone
     accent: "teal",
   };
   const KEY = "topo.settings.v1";

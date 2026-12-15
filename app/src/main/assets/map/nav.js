@@ -239,7 +239,7 @@
       base += "&bearings=" + [`${Math.round((opts.bearing + 360) % 360)},45`, ...pts.slice(1).map(() => "")].join(";");
       base += "&radiuses=" + ["60", ...pts.slice(1).map(() => "unlimited")].join(";");
     }
-    const tmo = opts.via ? 15000 : 45000; // a hanging request must never block the planner
+    const tmo = opts.timeout || (opts.via ? 15000 : 45000); // a hanging request must never block the planner
     let r = mode === "car" ? await fetchT(base + "&annotations=maxspeed", tmo).catch((e) => { if (opts.via) throw e; return null; }) : null;
     if (!r || !r.ok) r = await fetchT(base, tmo); // server without maxspeed support
     if (!r.ok) throw new Error("Routing fehlgeschlagen (" + r.status + ")");
@@ -255,7 +255,8 @@
     // Server sent none: detours are computed in the background (out.moreAlternatives)
     // more options in the background: detours if the server sent none, and (by car, longer trips) ferry crossings
     if (alts) {
-      const det = out.alternatives.length ? Promise.resolve([]) : detours(pts[0], pts[1], mode, out, opts).catch(() => []);
+      // detours only up to ~400 km: on long trips they are slow and rarely useful
+      const det = out.alternatives.length || haversine(pts[0], pts[1]) > 400000 ? Promise.resolve([]) : detours(pts[0], pts[1], mode, out, opts).catch(() => []);
       const fer = mode === "car" ? ferries(pts[0], pts[1], out, opts).catch(() => []) : Promise.resolve([]);
       out.moreAlternatives = Promise.all([fer, det]).then(([f, d]) => {
         const res = [...f];
@@ -297,8 +298,17 @@
       if (pick.some((o) => haversine(o.p, c.p) < 15000 && haversine(o.q, c.q) < 15000)) continue;
       pick.push(c);
     }
-    const out = [];
-    const got = await Promise.all(pick.map((c) => route([from, c.p, c.q, to], "car", { bearing: opts.bearing, via: true }).then((r) => { r.ferryName = c.name; return r; }).catch(() => null)));
+    const out = [], got = [];
+    ferries.debug = { found: ((j && j.elements) || []).length, cands: cands.length, tried: pick.map((c) => c.name), errors: [] };
+    // two at a time, with time for long legs
+    for (let i = 0; i < pick.length; i += 2) {
+      const part = await Promise.all(pick.slice(i, i + 2).map((c) =>
+        route([from, c.p, c.q, to], "car", { bearing: opts.bearing, via: true, timeout: 45000 })
+          .then((r) => { r.ferryName = c.name; return r; })
+          .catch((e) => { ferries.debug.errors.push(c.name + ": " + e.message); return null; })));
+      got.push(...part);
+    }
+    ferries.debug.routed = got.filter(Boolean).map((r) => Math.round(r.duration / 60) + (r.steps.some((st) => st.ferry) ? "F" : "L"));
     for (const r of got.filter(Boolean).sort((a, b) => a.duration - b.duration)) {
       if (out.length >= 2) break;
       if (!r.steps.some((st) => st.ferry)) continue;   // went round by land after all
@@ -505,5 +515,5 @@
     return { index: bi, dist: bd, along: r.cum[bi] + (r.cum[bi + 1] - r.cum[bi]) * bt };
   }
 
-  window.TopoNav = { geocode, reverse, route, geomRoute, nearestOnRoute, Tracker, fmtDist, fmtDur, fmtClock, haversine };
+  window.TopoNav = { geocode, reverse, route, geomRoute, nearestOnRoute, Tracker, fmtDist, fmtDur, fmtClock, haversine, ferries };
 })();

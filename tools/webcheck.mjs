@@ -237,6 +237,30 @@ for (const u of ["https://nominatim.openstreetmap.org/search?q=Kassel&format=jso
   await b9.close();
 }
 
+// ---- Ferries Kassel -> Bergen: diagnostics ----
+{
+  const b10 = await chromium.launch();
+  const pg = await (await b10.newContext()).newPage();
+  await pg.goto(base);
+  await pg.waitForTimeout(3000);
+  try {
+    const r = await pg.evaluate(async () => {
+      const from = [9.4797, 51.3155], to = [5.3221, 60.3913];
+      const t0 = performance.now();
+      let best = null, err = null;
+      try { best = await TopoNav.route(from, to, "car", { timeout: 90000 }); } catch (e) { err = "main: " + e.message; }
+      const t1 = performance.now();
+      if (!best) best = { duration: 22 * 3600, coords: [from, to], steps: [] };
+      let fer = [];
+      try { fer = await TopoNav.ferries(from, to, best, {}); } catch (e) { err = (err || "") + " ferries: " + e.message; }
+      return { mainMin: Math.round(best.duration / 60), mainMs: Math.round(t1 - t0), ferryMs: Math.round(performance.now() - t1), err,
+        result: fer.map((x) => Math.round(x.duration / 60) + " " + x.ferryName), debug: TopoNav.ferries.debug };
+    });
+    console.log("FERRY:", JSON.stringify(r));
+  } catch (e) { console.log("FERRY failed:", e.message); }
+  await b10.close();
+}
+
 // ---- Car mode: simulate driving, count console noise and main-thread lag ----
 {
   const b3 = await chromium.launch();

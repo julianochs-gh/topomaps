@@ -14,7 +14,24 @@
   let settings = S.loadSettings();
   let carDark = null; // set by Android Auto (day/night), null = follow the system
   const mqDark = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
+  // Sun altitude in degrees (NOAA approximation, good to ~1°)
+  function sunAltitude(date, lat, lon) {
+    const r = Math.PI / 180, n = date.getTime() / 864e5 + 2440587.5 - 2451545.0;
+    const L = (280.46 + 0.9856474 * n) % 360, g = ((357.528 + 0.9856003 * n) % 360) * r;
+    const lam = (L + 1.915 * Math.sin(g) + 0.02 * Math.sin(2 * g)) * r, eps = (23.439 - 4e-7 * n) * r;
+    const ra = Math.atan2(Math.cos(eps) * Math.sin(lam), Math.cos(lam)), dec = Math.asin(Math.sin(eps) * Math.sin(lam));
+    const gmst = ((18.697374558 + 24.06570982441908 * n) % 24) * 15;
+    const H = (gmst + lon) * r - ra;
+    return Math.asin(Math.sin(lat * r) * Math.sin(dec) + Math.cos(lat * r) * Math.cos(dec) * Math.cos(H)) / r;
+  }
+  function sunTheme() {
+    let c = [10, 51];
+    try { c = (state.me && state.me.coord) || map.getCenter().toArray(); } catch (e) { /* before the map exists */ }
+    return sunAltitude(new Date(), c[1], c[0]) > -3 ? "light" : "dark"; // dark from a little after sunset
+  }
   function themeName() {
+    // Android Auto: by default day/night follows sunrise and sunset at the car's position
+    if (CAR && (settings.carTheme || "sun") === "sun") return sunTheme();
     if (settings.theme === "light" || settings.theme === "dark") return settings.theme;
     if (carDark !== null) return carDark ? "dark" : "light";
     return mqDark && !mqDark.matches ? "light" : "dark";
@@ -245,7 +262,12 @@
         box.appendChild(b);
       });
     }
-    box.hidden = alts.length < 2 || state.navigating;
+    if (state.altsPending && !state.navigating) {
+      const w = document.createElement("div"); w.className = "alts-wait";
+      w.textContent = alts.length > 1 ? "weitere Routen / Fähren werden gesucht …" : "Alternativen und Fähren werden gesucht …";
+      box.appendChild(w);
+    }
+    box.hidden = (alts.length < 2 && !state.altsPending) || state.navigating;
   }
   function selectAlt(i) {
     if (!state.alts || !state.alts[i]) return;
@@ -830,6 +852,8 @@
       const r = await N.route(pts, settings.travelMode || "car", { alternatives: true });
       state.alts = [r, ...(r.alternatives || [])];
       state.altIdx = 0;
+      if (r.moreAlternatives) { state.altsPending = true; renderAlts(); }
+      if (r.moreAlternatives) r.moreAlternatives.finally(() => { if (state.alts && state.alts[0] === r) { state.altsPending = false; renderAlts(); } });
       if (r.moreAlternatives) r.moreAlternatives.then((more) => {
         if (!more.length || state.navigating || !state.alts || state.alts[0] !== r) return;
         state.alts = [r, ...more];
@@ -1317,7 +1341,17 @@
   const RANGES = ["contourWidth", "carContourWidth", "contourOpacity", "roadWidth", "exaggeration", "navPitch", "browsePitch", "snowline", "navZoom"];
   const fmtOf = (k, v) => (k.endsWith("Pitch") ? Math.round(v) + "°" : k === "snowline" ? Math.round(v) + " m"
     : k === "navZoom" ? String(v).replace(".", ",") : fmt(v));
-  const SEGS = ["contourSpacing", "theme", "placeLevel"];
+  const SEGS = ["contourSpacing", "theme", "placeLevel", "carTheme"];
+  // Android Auto, "Sonnenstand": re-check every 2 minutes and switch at sunrise / sunset
+  if (CAR) {
+    let lastSun = null;
+    setInterval(() => {
+      if ((settings.carTheme || "sun") !== "sun" || !state.styleReady) return;
+      const t = themeName();
+      if (t !== document.documentElement.dataset.theme) applySettings(settings);
+      lastSun = t;
+    }, 60000);
+  }
   const SWITCHES = ["contourLabels", "nav3d", "placeLabels", "snow", "slope", "slopeSnowOnly", "peakLabels", "water", "hiking", "mtb", "gravel", "roadbike", "whitewater", "navAutoZoom", "carTerrain", "navLite", "forest", "avalanche", "snowfall"];
 
   function syncSettingsUi() {
@@ -1696,6 +1730,7 @@
     fitRoute() { fitRoute(); },
     recenter() { setFollow(true); },
     setSystemDark(dark) {
+      if (CAR && (settings.carTheme || "sun") === "sun") return; // sun decides
       carDark = !!dark;
       if (settings.theme === "auto") applySettings(settings);
     },
