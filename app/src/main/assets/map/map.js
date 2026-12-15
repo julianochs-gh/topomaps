@@ -864,6 +864,9 @@
       if (r.moreAlternatives) { state.altsPending = true; renderAlts(); }
       if (r.moreAlternatives) r.moreAlternatives.finally(() => { if (state.alts && state.alts[0] === r) { state.altsPending = false; renderAlts(); } });
       if (r.moreAlternatives) r.moreAlternatives.then((more) => {
+        const fd = N.ferries && N.ferries.debug;
+        if (!more.length && fd && fd.tried && fd.tried.length && fd.errors.length === fd.tried.length && seq === state.routeSeq)
+          toast("Fähren: Routenserver zu langsam – " + fd.tried.join(", ") + " nicht berechnet");
         if (!more.length || state.navigating || !state.alts || state.alts[0] !== r) return;
         state.alts = [r, ...more];
         renderAlts();

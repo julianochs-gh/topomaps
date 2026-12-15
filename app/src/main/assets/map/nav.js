@@ -333,6 +333,7 @@
     if (d < 60000) return [];
     const cands = [];
     for (const [name, la1, lo1, la2, lo2, h] of FERRIES) {
+      if (h < 2.5) continue; // short hops (Puttgarden, Helsingør …) are already part of normal routing
       for (const [p, q2] of [[[lo1, la1], [lo2, la2]], [[lo2, la2], [lo1, la1]]]) {
         const dp = haversine(from, p), dq = haversine(q2, to);
         if (dp > d || dq > d || dp + dq > d * 1.6) continue;   // port behind us or far off the way
@@ -347,7 +348,7 @@
     const pick = [];
     for (const c of cands) {
       if (pick.length >= 3) break;
-      if (pick.some((o) => haversine(o.p, c.p) < 15000 && haversine(o.q, c.q) < 15000)) continue;
+      if (pick.some((o) => o.name === c.name || (haversine(o.p, c.p) < 15000 && haversine(o.q, c.q) < 15000))) continue;
       pick.push(c);
     }
     const out = [], got = [];
