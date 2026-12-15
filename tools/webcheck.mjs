@@ -206,6 +206,32 @@ for (const u of ["https://nominatim.openstreetmap.org/search?q=Kassel&format=jso
   await b8.close();
 }
 
+// ---- Road shields abroad: what refs do the tiles carry? ----
+{
+  const b9 = await chromium.launch({ args: ["--use-gl=swiftshader", "--enable-webgl", "--ignore-gpu-blocklist"] });
+  const pg = await (await b9.newContext({ viewport: { width: 500, height: 700 } })).newPage();
+  await pg.goto(base);
+  await pg.waitForTimeout(4000);
+  for (const [name, c] of [["NO", [13.2, 65.84]], ["DE", [9.6, 51.4]], ["FR", [6.6, 45.9]], ["IT", [11.3, 46.5]]]) {
+    try {
+      const r = await pg.evaluate(async (c) => {
+        const m = window.__topo.map;
+        m.jumpTo({ center: c, zoom: 10 });
+        await new Promise((res) => { const t = setTimeout(res, 8000); m.once("idle", () => { clearTimeout(t); res(); }); });
+        const f = m.querySourceFeatures("omt", { sourceLayer: "transportation_name" })
+          .filter((x) => ["motorway", "trunk", "primary", "secondary"].includes(x.properties.class));
+        const seen = new Set(), out = [];
+        for (const x of f) { const p = x.properties; const k = JSON.stringify([p.ref, p.network, p.route_1_ref, p.route_1_network]);
+          if (!seen.has(k)) { seen.add(k); out.push(k); } }
+        const shown = m.queryRenderedFeatures({ layers: ["road-ref"] }).slice(0, 5).map((x) => JSON.stringify(x.properties.ref));
+        return { n: f.length, uniq: out.slice(0, 12), shown };
+      }, c);
+      console.log("SHIELD", name, JSON.stringify(r));
+    } catch (e) { console.log("SHIELD", name, "failed", e.message); }
+  }
+  await b9.close();
+}
+
 // ---- Car mode: simulate driving, count console noise and main-thread lag ----
 {
   const b3 = await chromium.launch();
