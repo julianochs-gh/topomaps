@@ -18,8 +18,11 @@ await page.screenshot({ path: "shot-1-dark.png" });
 // switch to light + enable outdoor layers
 await page.click("#btn-settings");
 await page.click('#st-theme button[data-v="light"]');
-for (const k of ["hiking", "mtb", "whitewater", "roadbike"]) await page.click("#st-" + k, { force: true });
 await page.click("#set-close");
+// outdoor layers via the quick layers panel
+await page.click("#btn-layers");
+for (const k of ["hiking", "mtb", "whitewater", "roadbike"]) await page.click(`.lp-tile[data-key="${k}"]`);
+await page.click("#lp-close");
 console.log("terrain after 3D toggle:", await page.evaluate(() => { document.getElementById("btn-3d").click(); return !!window.__topo.map.getTerrain(); }));
 await page.waitForTimeout(1500);
 await page.screenshot({ path: "shot-2-light.png" });
