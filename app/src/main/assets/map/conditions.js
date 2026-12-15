@@ -137,37 +137,48 @@
       if (m.getLayer("snowfall")) m.setLayoutProperty("snowfall", "visibility", "visible");
       this.refresh(true);
     }
+    // Fixed global grid (spacing by zoom) with a 1-hour cache per grid point: panning reuses data,
+    // so the free API's rate limit (each location counts as one call) is not exhausted
     async refresh(force) {
       if (!this.on || this.busy) return;
-      const m = this.map;
-      const b = m.getBounds();
-      // a little larger than the view, snapped so small pans reuse the data
-      let w = b.getWest(), e = b.getEast(), s = b.getSouth(), n = b.getNorth();
-      const padX = (e - w) * 0.15, padY = (n - s) * 0.15;
-      w -= padX; e += padX; s = Math.max(-85, s - padY); n = Math.min(85, n + padY);
-      const snap = Math.max(0.05, (e - w) / 8);
-      w = Math.floor(w / snap) * snap; e = Math.ceil(e / snap) * snap;
-      s = Math.floor(s / snap) * snap; n = Math.ceil(n / snap) * snap;
-      const key = [w, e, s, n].map((v) => v.toFixed(3)).join(",") + "|" + new Date().getHours();
-      if (!force && key === this.key) return;
-      const NX = 9, NY = 9;
-      const lats = [], lons = [];
-      for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++) {
-        lats.push((n - (n - s) * j / (NY - 1)).toFixed(3));
-        lons.push((w + (e - w) * i / (NX - 1)).toFixed(3));
+      const m = this.map, b = m.getBounds();
+      let w = b.getWest(), e = b.getEast(), s = Math.max(-80, b.getSouth()), n = Math.min(80, b.getNorth());
+      const raw = (e - w) / 8;
+      const sp = [0.1, 0.25, 0.5, 1, 2, 4].find((x) => x >= raw) || 4;
+      const i0 = Math.floor(w / sp) - 1, i1 = Math.ceil(e / sp) + 1, j0 = Math.floor(s / sp) - 1, j1 = Math.ceil(n / sp) + 1;
+      const NX = i1 - i0 + 1, NY = j1 - j0 + 1;
+      if (NX * NY > 400) return;
+      const now = Date.now();
+      this.cache = this.cache || new Map();
+      const need = [];
+      for (let j = j1; j >= j0; j--) for (let i = i0; i <= i1; i++) {
+        const k = sp + ":" + i + ":" + j, c = this.cache.get(k);
+        if (!c || now - c.t > 3600e3) need.push({ k, lat: (j * sp).toFixed(3), lon: (i * sp).toFixed(3) });
       }
       this.busy = true;
       try {
-        const url = "https://api.open-meteo.com/v1/forecast?latitude=" + lats.join(",") + "&longitude=" + lons.join(",") +
-          "&hourly=snowfall&forecast_hours=24&timezone=auto";
-        const j = await fetchJson(url, 15000);
-        const arr = Array.isArray(j) ? j : [j];
-        const vals = arr.map((x) => ((x.hourly && x.hourly.snowfall) || []).reduce((a, v) => a + (v || 0), 0));
-        this.grid = { w, e, s, n, NX, NY, vals };
-        this.key = key;
+        for (let q = 0; q < need.length; q += 100) {
+          const part = need.slice(q, q + 100);
+          const url = "https://api.open-meteo.com/v1/forecast?latitude=" + part.map((x) => x.lat).join(",") +
+            "&longitude=" + part.map((x) => x.lon).join(",") + "&hourly=snowfall&forecast_hours=24&timezone=GMT";
+          let j;
+          for (let attempt = 0; ; attempt++) {
+            try { j = await fetchJson(url, 20000); break; }
+            catch (err) { if (attempt >= 1) throw err; await new Promise((r) => setTimeout(r, 4000)); }
+          }
+          const arr = Array.isArray(j) ? j : [j];
+          arr.forEach((x, idx) => {
+            const v = ((x.hourly && x.hourly.snowfall) || []).reduce((a, y) => a + (y || 0), 0);
+            if (part[idx]) this.cache.set(part[idx].k, { v, t: now });
+          });
+        }
+        const vals = [];
+        for (let j = j1; j >= j0; j--) for (let i = i0; i <= i1; i++) { const c = this.cache.get(sp + ":" + i + ":" + j); vals.push(c ? c.v : 0); }
+        this.grid = { w: i0 * sp, e: i1 * sp, s: j0 * sp, n: j1 * sp, NX, NY, vals };
         this.draw();
       } catch (err) {
-        this.notify("Wetterdaten nicht erreichbar");
+        console.warn("snowfall", err);
+        this.notify("Wetterdaten gerade nicht abrufbar (" + (err.message || "Netz") + ")");
       } finally { this.busy = false; }
     }
     draw() {

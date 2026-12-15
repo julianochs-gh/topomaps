@@ -191,7 +191,7 @@ for (const u of ["https://nominatim.openstreetmap.org/search?q=Kassel&format=jso
   try {
     const r = await pg.evaluate(async () => {
       const T = window.__topo, m = T.map;
-      m.jumpTo({ center: [11.39, 47.27], zoom: 8 });
+      m.jumpTo({ center: [10.0, 46.5], zoom: 5.6 });
       const av = new TopoConditions.Avalanche(m), sn = new TopoConditions.Snowfall(m);
       let regions = 0, rated = 0, date = null, err = null;
       try { await av.setEnabled(true); regions = (av.regions && av.regions.features.length) || 0; date = av.date;
