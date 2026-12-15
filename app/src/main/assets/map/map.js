@@ -237,7 +237,9 @@
         const b = document.createElement("button"); b.type = "button";
         b.className = i === state.altIdx ? "on" : "";
         const t = document.createElement("b"); t.textContent = N.fmtDur(a.duration);
-        const d = document.createElement("span"); d.textContent = `${N.fmtDist(a.distance)} · ${diff(a)}`;
+        const d = document.createElement("span");
+        const viaFerry = a.ferry || (a.steps && a.steps.some((st) => st.ferry));
+        d.textContent = `${viaFerry ? "⛴ Fähre · " : ""}${N.fmtDist(a.distance)} · ${diff(a)}`;
         b.append(t, d);
         b.addEventListener("click", () => selectAlt(i));
         box.appendChild(b);
@@ -942,7 +944,7 @@
     $("sheet").hidden = true;
     $("searchbar").hidden = false;
     $("q").value = "";
-    $("q").placeholder = pick.add ? "Zwischenstopp suchen" : pick.index === 0 ? "Start suchen" : "Ort suchen";
+    $("q").placeholder = pick.add ? "Zwischenstopp suchen" : pick.freshDest ? "Ziel suchen" : pick.index === 0 ? "Start suchen" : "Ort suchen";
     $("clear").hidden = false;
     $("q").focus();
     renderPlaces();
@@ -956,6 +958,15 @@
   function choosePlace(p) {
     const pick = state.pick;
     if (!pick) { selectDest(p); return; }
+    // free route: first the start (any place or my location), then the destination
+    if (pick.fresh) {
+      if (state.dest || state.route) stopNav();
+      state.start = p.me ? null : p; state.stops = [];
+      if (!p.me) addHistory(p);
+      startPick({ freshDest: true, index: 1 });
+      return;
+    }
+    if (pick.freshDest) { endPick(); selectDest(p); return; }
     const l = planList();
     if (pick.add) l.splice(Math.max(1, l.length - 1), 0, p);
     else l[pick.index] = p;
@@ -1207,6 +1218,16 @@
         ul.appendChild(li);
       }
     };
+    if (!state.pick) {
+      const li = document.createElement("li"); li.className = "r-item r-plan";
+      li.insertAdjacentHTML("afterbegin", '<svg class="r-ico fav" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M6 20v-6a4 4 0 0 1 4-4h8M15 6l4 4-4 4"/><circle cx="6" cy="20" r="1.5" fill="currentColor"/></svg>');
+      const t = document.createElement("div"); t.className = "r-txt";
+      const a = document.createElement("div"); a.className = "r-name"; a.textContent = "Route planen";
+      const b = document.createElement("div"); b.className = "r-sub"; b.textContent = "Start, Ziel und Zwischenstopps frei wählen";
+      t.append(a, b); li.appendChild(t);
+      li.addEventListener("click", () => startPick({ fresh: true, index: 0 }));
+      ul.appendChild(li);
+    }
     if (state.pick && !state.pick.add && state.pick.index === 0 && state.me) {
       const li = document.createElement("li"); li.className = "r-item";
       li.insertAdjacentHTML("afterbegin", ICON_CLOCK.replace("r-ico", "r-ico fav"));

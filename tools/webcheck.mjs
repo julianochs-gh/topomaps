@@ -157,10 +157,10 @@ for (const u of ["https://nominatim.openstreetmap.org/search?q=Kassel&format=jso
   await pg.waitForTimeout(3000);
   const res = await pg.evaluate(async () => {
     const out = {};
-    for (const [k, a, b] of [["KS-GOE", [9.4467, 51.3127], [9.9349, 51.5413]], ["GOE-KS", [9.9349, 51.5413], [9.4797, 51.3155]], ["Munich-Salzburg", [11.575, 48.137], [13.045, 47.809]]]) {
+    for (const [k, a, b] of [["KS-GOE", [9.4467, 51.3127], [9.9349, 51.5413]], ["GOE-KS", [9.9349, 51.5413], [9.4797, 51.3155]], ["Munich-Salzburg", [11.575, 48.137], [13.045, 47.809]], ["KS-Bergen", [9.4797, 51.3155], [5.3221, 60.3913]]]) {
       const t = performance.now();
       try { const r = await TopoNav.route(a, b, "car", { alternatives: true }); const t1 = performance.now(); const more = r.moreAlternatives ? await r.moreAlternatives : [];
-        out[k] = [Math.round(r.duration / 60), ...r.alternatives.concat(more).map((x) => Math.round(x.duration / 60))].join("/") + ` min, main ${Math.round(t1 - t)} ms, alts +${Math.round(performance.now() - t1)} ms`; }
+        out[k] = [Math.round(r.duration / 60), ...r.alternatives.concat(more).map((x) => Math.round(x.duration / 60) + (x.ferry ? "F" : ""))].join("/") + ` min, main ${Math.round(t1 - t)} ms, alts +${Math.round(performance.now() - t1)} ms`; }
       catch (e) { out[k] = e.message; }
     }
     for (const q of ["Wiesenstraße 5 Kassel", "Göttingen Bahnhof", "Bremen", "Hamburg", "Kassel"]) {

@@ -50,6 +50,7 @@
     const t = step.type, m = step.modifier, road = step.name || step.ref || "";
     const onto = road ? ` auf ${road}` : "";
     const dir = MOD[m] || "";
+    if (step.ferry && t !== "arrive") return road ? `Fähre nehmen: ${road}` : "Fähre nehmen";
     switch (t) {
       case "depart": return road ? `Start auf ${road}` : "Start";
       case "arrive": return step.last === false ? "Zwischenstopp erreicht" : "Ziel erreicht";
@@ -252,11 +253,63 @@
     });
     if (opts.via) out.steps = out.steps.filter((st, i) => !(st.type === "arrive" && st.last === false) && !(st.type === "depart" && i > 0));
     // Server sent none: detours are computed in the background (out.moreAlternatives)
-    if (alts && !out.alternatives.length) out.moreAlternatives = detours(pts[0], pts[1], mode, out, opts).catch(() => []);
+    // more options in the background: detours if the server sent none, and (by car, longer trips) ferry crossings
+    if (alts) {
+      const det = out.alternatives.length ? Promise.resolve([]) : detours(pts[0], pts[1], mode, out, opts).catch(() => []);
+      const fer = mode === "car" ? ferries(pts[0], pts[1], out, opts).catch(() => []) : Promise.resolve([]);
+      out.moreAlternatives = Promise.all([fer, det]).then(([f, d]) => {
+        const res = [...f];
+        for (const x of d) if (res.length < 3 - out.alternatives.length && ![out, ...res].some((o) => shared(x, o) > 0.8)) res.push(x);
+        return res.sort((a, b) => a.duration - b.duration);
+      });
+    }
     return out;
   }
 
   // The routing server sends no alternatives: probe detours through points left/right of the main route
+  // Ferry crossings: car ferries (OSM route=ferry, > 15 km) between the two ends, routed via both ports
+  async function ferries(from, to, best, opts) {
+    if (!window.TopoTrails || !TopoTrails.overpass) return [];
+    const d = haversine(from, to);
+    if (d < 60000) return [];
+    const pad = Math.min(3, d / 111320 * 0.35);
+    const s = Math.min(from[1], to[1]) - pad, n = Math.max(from[1], to[1]) + pad;
+    const w = Math.min(from[0], to[0]) - pad * 1.6, e = Math.max(from[0], to[0]) + pad * 1.6;
+    const q = `[out:json][timeout:40];way["route"="ferry"]["motor_vehicle"!="no"]["motorcar"!="no"](if: length() > 15000)(${s.toFixed(3)},${w.toFixed(3)},${n.toFixed(3)},${e.toFixed(3)});out tags geom;`;
+    const j = await TopoTrails.overpass(q);
+    const cands = [];
+    for (const el of (j && j.elements) || []) {
+      const g = el.geometry;
+      if (!g || g.length < 2) continue;
+      const a = [g[0].lon, g[0].lat], b = [g[g.length - 1].lon, g[g.length - 1].lat];
+      for (const [p, q2] of [[a, b], [b, a]]) {
+        const dp = haversine(from, p), dq = haversine(q2, to);
+        if (dp > d || dq > d) continue;               // port behind us or beyond the goal
+        const score = dp + dq + 0.4 * haversine(p, q2);
+        if (score > d * 1.6) continue;
+        cands.push({ p, q: q2, score, name: el.tags && (el.tags.name || el.tags.ref) });
+      }
+    }
+    cands.sort((x, y) => x.score - y.score);
+    const pick = [];
+    for (const c of cands) {
+      if (pick.length >= 4) break;
+      if (pick.some((o) => haversine(o.p, c.p) < 15000 && haversine(o.q, c.q) < 15000)) continue;
+      pick.push(c);
+    }
+    const out = [];
+    const got = await Promise.all(pick.map((c) => route([from, c.p, c.q, to], "car", { bearing: opts.bearing, via: true }).then((r) => { r.ferryName = c.name; return r; }).catch(() => null)));
+    for (const r of got.filter(Boolean).sort((a, b) => a.duration - b.duration)) {
+      if (out.length >= 2) break;
+      if (!r.steps.some((st) => st.ferry)) continue;   // went round by land after all
+      if (r.duration > best.duration * 2.2) continue;
+      if ([best, ...out].some((o) => shared(r, o) > 0.8)) continue;
+      r.ferry = true;
+      out.push(r);
+    }
+    return out;
+  }
+
   function brg(a, b) {
     const r = Math.PI / 180, y = Math.sin((b[0] - a[0]) * r) * Math.cos(b[1] * r);
     const x = Math.cos(a[1] * r) * Math.sin(b[1] * r) - Math.sin(a[1] * r) * Math.cos(b[1] * r) * Math.cos((b[0] - a[0]) * r);
@@ -372,7 +425,7 @@
         }
         searchFrom = best;
         const st = {
-          type: s.maneuver.type, modifier: s.maneuver.modifier, exit: s.maneuver.exit,
+          type: s.maneuver.type, modifier: s.maneuver.modifier, exit: s.maneuver.exit, ferry: s.mode === "ferry" || undefined,
           name: s.name, ref: s.ref, exits: s.exits, destinations: s.destinations, distance: s.distance, duration: s.duration, at: cum[best],
           last: s.maneuver.type === "arrive" ? li === rt.legs.length - 1 : undefined,
           bearingBefore: s.maneuver.bearing_before,
