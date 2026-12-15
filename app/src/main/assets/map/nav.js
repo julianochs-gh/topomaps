@@ -288,36 +288,85 @@
         if (dp > d || dq > d) continue;               // port behind us or beyond the goal
         const score = dp + dq + 0.4 * haversine(p, q2);
         if (score > d * 1.6) continue;
-        cands.push({ p, q: q2, score, name: el.tags && (el.tags.name || el.tags.ref) });
+        const line = g.map((x) => [x.lon, x.lat]);
+        cands.push({ p, q: q2, score, name: el.tags && (el.tags.name || el.tags.ref), line: p === a ? line : line.slice().reverse(),
+          dur: el.tags && el.tags.duration });
       }
     }
     cands.sort((x, y) => x.score - y.score);
     const pick = [];
     for (const c of cands) {
-      if (pick.length >= 4) break;
+      if (pick.length >= 6) break;
       if (pick.some((o) => haversine(o.p, c.p) < 15000 && haversine(o.q, c.q) < 15000)) continue;
       pick.push(c);
     }
     const out = [], got = [];
     ferries.debug = { found: ((j && j.elements) || []).length, cands: cands.length, tried: pick.map((c) => c.name), errors: [] };
-    // two at a time, with time for long legs
+    // Built from three parts – drive to the port, the crossing (OSM line), drive on from the other port –
+    // so only short legs are routed (shared legs are reused)
+    const legs = new Map();
+    const leg = (a, b) => {
+      const k = a.map((v) => v.toFixed(3)) + ">" + b.map((v) => v.toFixed(3));
+      if (!legs.has(k)) legs.set(k, route([a, b], "car", { bearing: opts.bearing, timeout: 45000 }));
+      return legs.get(k);
+    };
     for (let i = 0; i < pick.length; i += 2) {
-      const part = await Promise.all(pick.slice(i, i + 2).map((c) =>
-        route([from, c.p, c.q, to], "car", { bearing: opts.bearing, via: true, timeout: 45000 })
-          .then((r) => { r.ferryName = c.name; return r; })
-          .catch((e) => { ferries.debug.errors.push(c.name + ": " + e.message); return null; })));
+      const part = await Promise.all(pick.slice(i, i + 2).map(async (c) => {
+        try {
+          const [A, B] = await Promise.all([leg(from, c.p), leg(c.q, to)]);
+          return joinFerry(A, c, B);
+        } catch (e) { ferries.debug.errors.push((c.name || "?") + ": " + e.message); return null; }
+      }));
       got.push(...part);
     }
-    ferries.debug.routed = got.filter(Boolean).map((r) => Math.round(r.duration / 60) + (r.steps.some((st) => st.ferry) ? "F" : "L"));
+    ferries.debug.routed = got.filter(Boolean).map((r) => Math.round(r.duration / 60) + " " + r.ferryName);
     for (const r of got.filter(Boolean).sort((a, b) => a.duration - b.duration)) {
       if (out.length >= 2) break;
-      if (!r.steps.some((st) => st.ferry)) continue;   // went round by land after all
       if (r.duration > best.duration * 2.2) continue;
       if ([best, ...out].some((o) => shared(r, o) > 0.8)) continue;
       r.ferry = true;
       out.push(r);
     }
     return out;
+  }
+
+  // "HH:MM" / "H:MM:SS" / ISO "PT…" → seconds
+  function parseDur(t) {
+    if (!t) return null;
+    let m = /^(\d+):(\d{2})(?::(\d{2}))?$/.exec(t.trim());
+    if (m) return +m[1] * 3600 + +m[2] * 60 + (+m[3] || 0);
+    m = /^PT(?:(\d+)H)?(?:(\d+)M)?$/i.exec(t.trim());
+    if (m) return (+m[1] || 0) * 3600 + (+m[2] || 0) * 60;
+    return null;
+  }
+
+  // drive A to the port + ferry crossing + drive B from the other port → one route
+  function joinFerry(A, c, B) {
+    const line = c.line;
+    let len = 0;
+    for (let i = 1; i < line.length; i++) len += haversine(line[i - 1], line[i]);
+    // crossing time from the OSM duration tag, else ~30 km/h, plus an hour for boarding
+    const ferryDur = (parseDur(c.dur) || len / 8.3) + 3600;
+    const coords = A.coords.concat(line, B.coords);
+    const cum = [0];
+    for (let i = 1; i < coords.length; i++) cum.push(cum[i - 1] + haversine(coords[i - 1], coords[i]));
+    const offF = cum[A.coords.length], offB = cum[A.coords.length + line.length];
+    const name = c.name || "Fähre";
+    const steps = A.steps.filter((st) => st.type !== "arrive").map((st) => Object.assign({}, st));
+    const fst = { type: "notification", ferry: true, name, distance: len, duration: ferryDur, at: offF, lanes: [] };
+    fst.text = instruction(fst); fst.icon = "straight";
+    steps.push(fst);
+    for (const st of B.steps) {
+      const x = Object.assign({}, st, { at: st.at + offB });
+      if (x.type === "depart") { x.type = "notification"; x.ferry = undefined; x.text = x.name ? `Fähre verlassen, weiter auf ${x.name}` : "Fähre verlassen"; }
+      steps.push(x);
+    }
+    const ms = A.maxspeeds && B.maxspeeds ? A.maxspeeds.concat(new Array(line.length + 1).fill(null), B.maxspeeds) : null;
+    return {
+      coords, cum, steps, total: cum[cum.length - 1], distance: A.distance + len + B.distance, duration: A.duration + ferryDur + B.duration,
+      maxspeeds: ms && ms.length === coords.length - 1 ? ms : null, refs: [...new Set([...(A.refs || []), ...(B.refs || [])])],
+      mode: "car", ferry: true, ferryName: name, waypoints: A.waypoints,
+    };
   }
 
   function brg(a, b) {
