@@ -465,7 +465,8 @@
     $("btn-layers").addEventListener("click", () => { $("layers-panel").hidden = !$("layers-panel").hidden; syncQuick(); });
     $("lp-close").addEventListener("click", () => { $("layers-panel").hidden = true; });
     $("btn-snowfall").addEventListener("click", () => setSetting("snowfall", !settings.snowfall));
-    map.on("movestart", () => { if (!$("layers-panel").hidden && !state.navigating) $("layers-panel").hidden = true; });
+    // close when the user moves the map (not when the camera follows the GPS position)
+    map.on("movestart", (e) => { if (e.originalEvent && !$("layers-panel").hidden) $("layers-panel").hidden = true; });
     syncQuick();
   }
   function syncQuick() {
