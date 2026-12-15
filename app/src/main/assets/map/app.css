@@ -389,3 +389,9 @@ html.nav #btn-snowfall, html.nav #btn-layers, html.nav #layers-panel { display: 
 @media (orientation: portrait) and (max-height: 600px) {
   #fabs, .maplibregl-ctrl-top-right { display: none !important; }
 }
+
+/* alternatives: all routes listed together, one compact row each */
+#s-alts { flex-direction: column; gap: 6px; overflow: visible; }
+#s-alts button { display: flex; align-items: baseline; gap: 10px; width: 100%; min-width: 0; padding: 8px 12px; text-align: left; }
+#s-alts button b { display: inline; flex: none; font-size: 16px; }
+#s-alts button span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

@@ -258,7 +258,8 @@
         const t = document.createElement("b"); t.textContent = N.fmtDur(a.duration);
         const d = document.createElement("span");
         const viaFerry = a.ferry || (a.steps && a.steps.some((st) => st.ferry));
-        d.textContent = `${viaFerry ? "⛴ Fähre · " : ""}${N.fmtDist(a.distance)} · ${diff(a)}`;
+        const fname = a.ferryName || (viaFerry && (a.steps.find((st) => st.ferry) || {}).name) || "";
+        d.textContent = `${viaFerry ? "⛴ " + (fname || "Fähre") + " · " : ""}${N.fmtDist(a.distance)} · ${diff(a)}`;
         b.append(t, d);
         b.addEventListener("click", () => selectAlt(i));
         box.appendChild(b);
