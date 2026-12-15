@@ -12,6 +12,8 @@
   const bridge = window.TopoBridge || null; // Android JavascriptInterface (optional)
 
   let settings = S.loadSettings();
+  // one-time switch to the new default: day/night by the sun
+  if (!settings.sunThemeV1) { settings.theme = "auto"; settings.sunThemeV1 = 1; S.saveSettings(settings); }
   let carDark = null; // set by Android Auto (day/night), null = follow the system
   const mqDark = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
   // Sun altitude in degrees (NOAA approximation, good to ~1°)
@@ -33,8 +35,8 @@
     // Android Auto: by default day/night follows sunrise and sunset at the car's position
     if (CAR && (settings.carTheme || "sun") === "sun") return sunTheme();
     if (settings.theme === "light" || settings.theme === "dark") return settings.theme;
-    if (carDark !== null) return carDark ? "dark" : "light";
-    return mqDark && !mqDark.matches ? "light" : "dark";
+    // "Auto": light while the sun is up at your position, dark after sunset
+    return sunTheme();
   }
   function applyUiTheme() {
     const P = S.palette(settings, themeName());
@@ -418,7 +420,7 @@
     const sn = overlays.snowfall, h = +$("wx-hour").value;
     if (h >= 24 || !sn || !sn.times) { $("wx-time").textContent = "Summe nächste 24 h"; $("wx-legend").innerHTML = WX_SUM; return; }
     const t = sn.times[h];
-    $("wx-time").textContent = t ? t.toLocaleString("de-DE", { weekday: "short", hour: "2-digit", minute: "2-digit" }) + " Uhr" : "+" + h + " h";
+    $("wx-time").textContent = t ? (window.TOPO_LANG === "en" ? t.toLocaleString("en-GB", { weekday: "short", hour: "2-digit", minute: "2-digit" }) : t.toLocaleString("de-DE", { weekday: "short", hour: "2-digit", minute: "2-digit" }) + " Uhr") : "+" + h + " h";
     $("wx-legend").innerHTML = WX_HOUR;
   }
   function setWxHour(h) {
@@ -848,8 +850,11 @@
     clearTraffic();
     const pts = planList().map(pointOf);
     if (pts.some((x) => !x)) { toast("Noch kein Standort – bitte GPS aktivieren oder einen Start wählen"); return; }
+    const seq = (state.routeSeq = (state.routeSeq || 0) + 1);
+    if (!$("sheet").hidden) { $("s-sub").textContent = "Route wird berechnet …"; state.alts = []; state.altsPending = false; renderAlts(); }
     try {
       const r = await N.route(pts, settings.travelMode || "car", { alternatives: true });
+      if (seq !== state.routeSeq) return; // a newer request (e.g. another stop) is under way
       state.alts = [r, ...(r.alternatives || [])];
       state.altIdx = 0;
       if (r.moreAlternatives) { state.altsPending = true; renderAlts(); }
@@ -879,7 +884,12 @@
       $("sheet").hidden = false;
       $("searchbar").hidden = true;
       fitRoute();
-    } catch (e) { toast(e.message); }
+    } catch (e) {
+      if (seq !== state.routeSeq) return;
+      const slow = /abort/i.test(e.message || "");
+      toast(slow ? "Der Routenserver antwortet gerade zu langsam – bitte nochmal versuchen" : e.message);
+      if (state.route) $("s-sub").textContent = `${N.fmtDist(state.route.distance)} · ${N.fmtDur(state.route.duration)} (alte Route)`;
+    }
   }
 
   // ---- route planner list (start, stops, destination) ----
@@ -1341,12 +1351,13 @@
   const RANGES = ["contourWidth", "carContourWidth", "contourOpacity", "roadWidth", "exaggeration", "navPitch", "browsePitch", "snowline", "navZoom"];
   const fmtOf = (k, v) => (k.endsWith("Pitch") ? Math.round(v) + "°" : k === "snowline" ? Math.round(v) + " m"
     : k === "navZoom" ? String(v).replace(".", ",") : fmt(v));
-  const SEGS = ["contourSpacing", "theme", "placeLevel", "carTheme"];
-  // Android Auto, "Sonnenstand": re-check every 2 minutes and switch at sunrise / sunset
-  if (CAR) {
+  const SEGS = ["contourSpacing", "theme", "placeLevel", "carTheme", "lang"];
+  // Auto / Sonnenstand: re-check every minute and switch at sunrise / sunset
+  {
     let lastSun = null;
     setInterval(() => {
-      if ((settings.carTheme || "sun") !== "sun" || !state.styleReady) return;
+      const sun = settings.theme === "auto" || (CAR && (settings.carTheme || "sun") === "sun");
+      if (!sun || !state.styleReady) return;
       const t = themeName();
       if (t !== document.documentElement.dataset.theme) applySettings(settings);
       lastSun = t;
@@ -1378,6 +1389,7 @@
         if (!btn) return;
         const v = btn.dataset.v;
         setSetting(k, isNaN(+v) ? v : +v);
+        if (k === "lang") setTimeout(() => location.reload(), 150); // whole UI in the other language
       });
     }
     const acc = $("st-accent");

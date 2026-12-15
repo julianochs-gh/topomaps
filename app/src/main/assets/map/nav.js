@@ -46,7 +46,34 @@
       "sharp left": "sharp-left", "sharp right": "sharp-right" }[m] || "straight";
   }
 
+  const MOD_EN = { left: "left", right: "right", "slight left": "slightly left", "slight right": "slightly right",
+    "sharp left": "sharp left", "sharp right": "sharp right", straight: "straight", uturn: "U-turn" };
+  function instructionEn(step) {
+    const t = step.type, m = step.modifier, road = step.name || step.ref || "";
+    const onto = road ? ` onto ${road}` : "", dir = MOD_EN[m] || "";
+    if (step.ferry && t !== "arrive") return road ? `Take the ferry: ${road}` : "Take the ferry";
+    const ord = (n) => n + (n % 10 === 1 && n !== 11 ? "st" : n % 10 === 2 && n !== 12 ? "nd" : n % 10 === 3 && n !== 13 ? "rd" : "th");
+    switch (t) {
+      case "depart": return road ? `Head out on ${road}` : "Start";
+      case "arrive": return step.last === false ? "Stop reached" : "You have arrived";
+      case "roundabout": case "rotary": case "roundabout turn":
+        return step.exit ? `At the roundabout, take the ${ord(step.exit)} exit${onto}` : `Enter the roundabout${onto}`;
+      case "exit roundabout": case "exit rotary": return `Exit the roundabout${onto}`;
+      case "merge": return `Merge${onto}`;
+      case "on ramp": return `Take the ramp${dir ? " on the " + dir : ""}${onto}`;
+      case "off ramp": return `Take the exit${dir ? " on the " + dir : ""}${onto}`;
+      case "fork": return `Keep ${dir || "straight"} at the fork${onto}`;
+      case "end of road": return `At the end of the road turn ${dir}${onto}`;
+      case "continue": case "new name": return m && m !== "straight" ? `Keep ${dir}${onto}` : `Continue${onto}`;
+      default:
+        if (m === "uturn") return `Make a U-turn${onto}`;
+        if (m === "straight") return `Go straight${onto}`;
+        return `Turn ${dir}${onto}`;
+    }
+  }
+
   function instruction(step) {
+    if (window.TOPO_LANG === "en") return instructionEn(step);
     const t = step.type, m = step.modifier, road = step.name || step.ref || "";
     const onto = road ? ` auf ${road}` : "";
     const dir = MOD[m] || "";
@@ -74,7 +101,7 @@
 
   function fmtDist(m) {
     if (m >= 10000) return `${Math.round(m / 1000)} km`;
-    if (m >= 1000) return `${(m / 1000).toFixed(1).replace(".", ",")} km`;
+    if (m >= 1000) return `${(m / 1000).toFixed(1).replace(".", window.TOPO_LANG === "en" ? "." : ",")} km`;
     if (m >= 100) return `${Math.round(m / 50) * 50} m`;
     return `${Math.max(0, Math.round(m / 10) * 10)} m`;
   }
@@ -84,7 +111,7 @@
     return `${Math.floor(min / 60)} h ${String(min % 60).padStart(2, "0")} min`;
   }
   function fmtClock(date) {
-    return date.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
+    return date.toLocaleTimeString(window.TOPO_LANG === "en" ? "en-GB" : "de-DE", { hour: "2-digit", minute: "2-digit" });
   }
 
   // ---------- network ----------
@@ -288,8 +315,10 @@
       for (const [p, q2] of [[a, b], [b, a]]) {
         const dp = haversine(from, p), dq = haversine(q2, to);
         if (dp > d || dq > d) continue;               // port behind us or beyond the goal
-        const score = dp + dq + 0.4 * haversine(p, q2);
-        if (score > d * 1.6) continue;
+        // rough travel time: roads ~1.3× straight line at ~80 km/h, crossing from its duration tag or ~30 km/h, +1 h boarding
+        const crossing = parseDur(el.tags && el.tags.duration) || haversine(p, q2) / 8.3;
+        const score = ((dp + dq) * 1.3) / 22 + crossing + 3600;
+        if (dp + dq > d * 1.6) continue;
         const line = g.map((x) => [x.lon, x.lat]);
         cands.push({ p, q: q2, score, name: el.tags && (el.tags.name || el.tags.ref), line: p === a ? line : line.slice().reverse(),
           dur: el.tags && el.tags.duration });

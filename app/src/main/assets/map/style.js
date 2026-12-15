@@ -2,6 +2,7 @@
 // Roads: OpenFreeMap (OpenMapTiles schema). Elevation: AWS Terrain Tiles (Terrarium), contours generated client-side.
 (function () {
   "use strict";
+  const NAME_KEY = window.TOPO_LANG === "en" ? "name:en" : "name:de"; // map labels in the UI language
 
   const DEM_URL = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png";
 
@@ -214,7 +215,8 @@
     placeLabels: true,    // city / town names
     placeLevel: 2,        // 1 big cities, 2 + towns, 3 + villages, 4 everything
     travelMode: "car",    // car | bike | foot
-    theme: "dark",        // dark | light | auto
+    theme: "auto",        // dark | light | auto (= by sunrise/sunset)
+    lang: "de",           // de | en
     carTheme: "sun",      // Android Auto: "sun" = light by day, dark after sunset; "phone" = as on the phone
     accent: "teal",
   };
@@ -604,7 +606,7 @@
           filter: ["match", ["get", "class"], ["motorway", "trunk", "primary", "secondary", "tertiary", "minor"], true, false],
           layout: {
             "symbol-placement": "line",
-            "text-field": ["coalesce", ["get", "name:de"], ["get", "name"], ["get", "ref"]],
+            "text-field": ["coalesce", ["get", NAME_KEY], ["get", "name"], ["get", "ref"]],
             "text-font": ["Noto Sans Regular"],
             "text-size": ["interpolate", ["linear"], ["zoom"], 12, 11, 17, 15],
             "text-letter-spacing": 0.02, "symbol-spacing": 350,
@@ -639,7 +641,7 @@
           filter: placeFilter(s.placeLevel),
           layout: {
             visibility: s.placeLabels ? "visible" : "none",
-            "text-field": ["coalesce", ["get", "name:de"], ["get", "name"]],
+            "text-field": ["coalesce", ["get", NAME_KEY], ["get", "name"]],
             "text-font": ["match", ["get", "class"], ["city"], ["literal", ["Noto Sans Bold"]], ["literal", ["Noto Sans Regular"]]],
             "text-size": ["interpolate", ["linear"], ["zoom"],
               5, ["match", ["get", "class"], "city", 12, "town", 10, 9],
@@ -657,7 +659,7 @@
           layout: {
             visibility: s.water ? "visible" : "none",
             "symbol-placement": "line",
-            "text-field": ["coalesce", ["get", "name:de"], ["get", "name"]],
+            "text-field": ["coalesce", ["get", NAME_KEY], ["get", "name"]],
             "text-font": ["Noto Sans Italic"], "text-size": 12, "symbol-spacing": 500, "text-letter-spacing": 0.05,
           },
           paint: { "text-halo-width": 1.6 },
@@ -677,7 +679,7 @@
             visibility: s.peakLabels ? "visible" : "none",
             "icon-image": "peak", "icon-size": 0.5, "icon-anchor": "bottom",
             "text-field": ["format",
-              ["coalesce", ["get", "name:de"], ["get", "name"], ""], {},
+              ["coalesce", ["get", NAME_KEY], ["get", "name"], ""], {},
               "\n", {},
               ["case", ["has", "ele"], ["concat", ["to-string", ["get", "ele"]], " m"], ""], { "font-scale": 0.85 }],
             "text-font": ["Noto Sans Italic"],
