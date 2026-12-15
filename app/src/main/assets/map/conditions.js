@@ -160,7 +160,7 @@
         for (let q = 0; q < need.length; q += 100) {
           const part = need.slice(q, q + 100);
           const url = "https://api.open-meteo.com/v1/forecast?latitude=" + part.map((x) => x.lat).join(",") +
-            "&longitude=" + part.map((x) => x.lon).join(",") + "&hourly=snowfall&forecast_hours=24&timezone=GMT";
+            "&longitude=" + part.map((x) => x.lon).join(",") + "&hourly=snowfall,cloud_cover&forecast_hours=24&timezone=GMT";
           let j;
           for (let attempt = 0; ; attempt++) {
             try { j = await fetchJson(url, 20000); break; }
@@ -168,14 +168,25 @@
           }
           const arr = Array.isArray(j) ? j : [j];
           arr.forEach((x, idx) => {
-            const v = ((x.hourly && x.hourly.snowfall) || []).reduce((a, y) => a + (y || 0), 0);
-            if (part[idx]) this.cache.set(part[idx].k, { v, t: now });
+            const h = x.hourly || {};
+            const sf = (h.snowfall || []).map((y) => y || 0), cc = (h.cloud_cover || []).map((y) => y || 0);
+            const v = sf.reduce((a, y) => a + y, 0);
+            if (part[idx]) this.cache.set(part[idx].k, { v, sf, cc, t: now });
+            if (idx === 0 && h.time) this.times = h.time.map((t) => new Date(t + "Z"));
           });
         }
-        const vals = [];
-        for (let j = j1; j >= j0; j--) for (let i = i0; i <= i1; i++) { const c = this.cache.get(sp + ":" + i + ":" + j); vals.push(c ? c.v : 0); }
-        this.grid = { w: i0 * sp, e: i1 * sp, s: j0 * sp, n: j1 * sp, NX, NY, vals };
+        const vals = [], sf = [], cc = [];
+        for (let j = j1; j >= j0; j--) for (let i = i0; i <= i1; i++) {
+          const c = this.cache.get(sp + ":" + i + ":" + j);
+          vals.push(c ? c.v : 0); sf.push(c ? c.sf : []); cc.push(c ? c.cc : []);
+        }
+        if (!this.times) { // cached data only: hours from now
+          const t0 = new Date(); t0.setUTCMinutes(0, 0, 0);
+          this.times = Array.from({ length: 24 }, (_, k) => new Date(t0.getTime() + k * 3600e3));
+        }
+        this.grid = { w: i0 * sp, e: i1 * sp, s: j0 * sp, n: j1 * sp, NX, NY, vals, sf, cc };
         this.draw();
+        if (this.onUpdate) this.onUpdate();
       } catch (err) {
         console.warn("snowfall", err);
         this.notify("Wetterdaten gerade nicht abrufbar (" + (err.message || "Netz") + ")");
@@ -188,13 +199,21 @@
       const W = 160, H = 160;
       const c = document.createElement("canvas"); c.width = W; c.height = H;
       const ctx = c.getContext("2d"), img = ctx.createImageData(W, H);
-      const v = (i, j) => g.vals[j * g.NX + i] || 0;
+      // hour === null: total of the next 24 h; otherwise that hour's clouds + snowfall rate (animation)
+      const h = this.hour;
+      const v = h == null ? (i, j) => g.vals[j * g.NX + i] || 0 : (i, j) => (g.sf[j * g.NX + i][h] || 0) * 10;
+      const cl = (i, j) => g.cc[j * g.NX + i][h] || 0;
       for (let y = 0; y < H; y++) {
         const fy = y / (H - 1) * (g.NY - 1), j0 = Math.min(g.NY - 2, Math.floor(fy)), ty = fy - j0;
         for (let x = 0; x < W; x++) {
           const fx = x / (W - 1) * (g.NX - 1), i0 = Math.min(g.NX - 2, Math.floor(fx)), tx = fx - i0;
           const cm = (v(i0, j0) * (1 - tx) + v(i0 + 1, j0) * tx) * (1 - ty) + (v(i0, j0 + 1) * (1 - tx) + v(i0 + 1, j0 + 1) * tx) * ty;
-          const col = snowColor(cm), k = (y * W + x) * 4;
+          let col = snowColor(cm);
+          if (h != null && col[3] < 60) {
+            const cc = (cl(i0, j0) * (1 - tx) + cl(i0 + 1, j0) * tx) * (1 - ty) + (cl(i0, j0 + 1) * (1 - tx) + cl(i0 + 1, j0 + 1) * tx) * ty;
+            if (cc > 25) col = [228, 234, 242, Math.min(120, (cc - 25) * 1.6)]; // clouds
+          }
+          const k = (y * W + x) * 4;
           img.data[k] = col[0]; img.data[k + 1] = col[1]; img.data[k + 2] = col[2]; img.data[k + 3] = col[3];
         }
       }
@@ -210,12 +229,14 @@
         m.getLayer("waterway") ? "waterway" : undefined);
       }
     }
+    setHour(h) { this.hour = h; this.draw(); }
+
     valueAt(lngLat) {
       const g = this.grid;
       if (!g || lngLat.lng < g.w || lngLat.lng > g.e || lngLat.lat < g.s || lngLat.lat > g.n) return null;
       const i = Math.round((lngLat.lng - g.w) / (g.e - g.w) * (g.NX - 1));
       const j = Math.round((g.n - lngLat.lat) / (g.n - g.s) * (g.NY - 1));
-      return g.vals[j * g.NX + i];
+      return this.hour == null ? g.vals[j * g.NX + i] : (g.sf[j * g.NX + i][this.hour] || 0);
     }
   }
 

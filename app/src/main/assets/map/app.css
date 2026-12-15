@@ -321,3 +321,14 @@ html.nav #sheet .s-row { flex: none; }
 html.nav #sheet #s-mode { display: none; }
 
 .set-hint { font-size: 12px; color: var(--muted); padding: 4px 2px 10px; line-height: 1.35; }
+
+/* snowfall time control */
+#wx-panel { position: absolute; left: 12px; right: 76px; top: calc(56px + var(--safe-top)); pointer-events: auto;
+  background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 14px; padding: 8px 12px;
+  box-shadow: 0 6px 20px rgba(0,0,0,.25); font-size: 13px; max-width: 420px; }
+html.nav #wx-panel { display: none; }
+#wx-panel .wx-row { display: flex; align-items: center; gap: 10px; }
+#wx-panel .wx-row + .wx-row { margin-top: 4px; justify-content: space-between; flex-wrap: wrap; }
+#wx-play { width: 34px; height: 34px; border-radius: 50%; border: 0; background: var(--accent); color: #0b0f12; font-size: 14px; flex: none; }
+#wx-hour { flex: 1; accent-color: var(--accent); }
+#wx-legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -2px; margin: 0 3px 0 6px; }

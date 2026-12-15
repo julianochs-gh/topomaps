@@ -381,7 +381,42 @@
     }
     if (whitewater && settings.whitewater) src.setData(whitewater);
   }
+  // Snowfall time control: slider 0–23 = that hour (clouds + snow rate), 24 = total of the next 24 h; ▶ animates
+  let wxTimer = null;
+  const WX_SUM = '<i style="background:#aad2ff"></i>1 cm <i style="background:#5aa0ff"></i>5 <i style="background:#785ae6"></i>15 <i style="background:#c846c8"></i>30+';
+  const WX_HOUR = '<i style="background:#e4eaf2"></i>Wolken <i style="background:#aad2ff"></i>0,1 <i style="background:#5aa0ff"></i>0,5 <i style="background:#785ae6"></i>1,5+ cm/h';
+  function updateWxPanel() {
+    const p = $("wx-panel");
+    if (!p) return;
+    const show = !!settings.snowfall && !CAR && !state.navigating;
+    p.hidden = !show;
+    if (!show) { stopWx(); return; }
+    const sn = overlays.snowfall, h = +$("wx-hour").value;
+    if (h >= 24 || !sn || !sn.times) { $("wx-time").textContent = "Summe nächste 24 h"; $("wx-legend").innerHTML = WX_SUM; return; }
+    const t = sn.times[h];
+    $("wx-time").textContent = t ? t.toLocaleString("de-DE", { weekday: "short", hour: "2-digit", minute: "2-digit" }) + " Uhr" : "+" + h + " h";
+    $("wx-legend").innerHTML = WX_HOUR;
+  }
+  function setWxHour(h) {
+    $("wx-hour").value = h;
+    if (overlays.snowfall) overlays.snowfall.setHour(h >= 24 ? null : h);
+    updateWxPanel();
+  }
+  function stopWx() { clearInterval(wxTimer); wxTimer = null; const b = $("wx-play"); if (b) b.textContent = "▶"; }
+  function initWxPanel() {
+    if (!$("wx-panel")) return;
+    $("wx-hour").addEventListener("input", () => { stopWx(); setWxHour(+$("wx-hour").value); });
+    $("wx-play").addEventListener("click", () => {
+      if (wxTimer) { stopWx(); return; }
+      $("wx-play").textContent = "❚❚";
+      let h = +$("wx-hour").value >= 23 ? 0 : +$("wx-hour").value + 1;
+      setWxHour(h);
+      wxTimer = setInterval(() => { h = (h + 1) % 24; setWxHour(h); }, 700);
+    });
+  }
+
   function applyOverlays() {
+    updateWxPanel();
     applyWhitewater();
     if (overlays.avalanche && overlays.avalanche.on !== !!settings.avalanche) overlays.avalanche.setEnabled(!!settings.avalanche);
     else if (overlays.avalanche && settings.avalanche && !map.getLayer("avalanche-fill")) overlays.avalanche.setEnabled(true);
@@ -395,6 +430,8 @@
       overlays.trails = new TopoTrails.Manager(map, (msg) => { if (!CAR) toast(msg); });
       overlays.avalanche = new TopoConditions.Avalanche(map, (msg) => { if (!CAR) toast(msg); });
       overlays.snowfall = new TopoConditions.Snowfall(map, (msg) => { if (!CAR) toast(msg); });
+      overlays.snowfall.onUpdate = () => updateWxPanel();
+      initWxPanel();
       applyOverlays();
     } catch (e) { console.error("overlays", e); }
     S.applySettings(map, settings, null, themeName());
@@ -1341,8 +1378,9 @@
           if (av.length && overlays.avalanche) bits.push(overlays.avalanche.describe(av[0]));
         }
         if (settings.snowfall && overlays.snowfall) {
-          const cm = overlays.snowfall.valueAt(e.lngLat);
-          if (cm != null) bits.push(cm >= 0.5 ? `Neuschnee 24 h: ~${cm < 10 ? cm.toFixed(1) : Math.round(cm)} cm` : "Kein Neuschnee in 24 h");
+          const cm = overlays.snowfall.valueAt(e.lngLat), hr = overlays.snowfall.hour;
+          if (cm != null && hr == null) bits.push(cm >= 0.5 ? `Neuschnee 24 h: ~${cm < 10 ? cm.toFixed(1) : Math.round(cm)} cm` : "Kein Neuschnee in 24 h");
+          else if (cm != null) bits.push(`${$("wx-time").textContent}: ${cm >= 0.05 ? cm.toFixed(1) + " cm Schnee/h" : "kein Schneefall"}`);
         }
         if (bits.length) { toast(bits.join(" · ")); return; }
         if (!$("card").hidden) hideCard();

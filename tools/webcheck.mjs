@@ -199,7 +199,9 @@ for (const u of ["https://nominatim.openstreetmap.org/search?q=Kassel&format=jso
       await sn.setEnabled(true);
       await new Promise((res) => setTimeout(res, 6000));
       const g = sn.grid;
-      return { regions, rated, date, err, snowGrid: g ? g.vals.length : 0, snowMax: g ? Math.max(...g.vals).toFixed(1) : null, layer: !!m.getLayer("snowfall") };
+      let hourOk = null;
+      try { sn.setHour(5); hourOk = sn.times && sn.times.length + " h, cc0=" + (g && g.cc[0] && g.cc[0][5]); sn.setHour(null); } catch (e) { hourOk = "ERR " + e.message; }
+      return { hourOk, regions, rated, date, err, snowGrid: g ? g.vals.length : 0, snowMax: g ? Math.max(...g.vals).toFixed(1) : null, layer: !!m.getLayer("snowfall") };
     });
     console.log("COND:", JSON.stringify(r));
   } catch (e) { console.log("COND failed:", e.message); }
