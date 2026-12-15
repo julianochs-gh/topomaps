@@ -239,7 +239,7 @@
       base += "&bearings=" + [`${Math.round((opts.bearing + 360) % 360)},45`, ...pts.slice(1).map(() => "")].join(";");
       base += "&radiuses=" + ["60", ...pts.slice(1).map(() => "unlimited")].join(";");
     }
-    const tmo = opts.via ? 9000 : 20000; // a hanging request must never block the planner
+    const tmo = opts.via ? 15000 : 45000; // a hanging request must never block the planner
     let r = mode === "car" ? await fetchT(base + "&annotations=maxspeed", tmo).catch((e) => { if (opts.via) throw e; return null; }) : null;
     if (!r || !r.ok) r = await fetchT(base, tmo); // server without maxspeed support
     if (!r.ok) throw new Error("Routing fehlgeschlagen (" + r.status + ")");
