@@ -283,7 +283,8 @@
       "routealt-label": { "text-color": P.label, "text-halo-color": P.bg },
       "contour-label": { "text-color": P.contourLabel, "text-halo-color": P.bg },
       "road-label": { "text-color": P.label, "text-halo-color": P.labelHalo },
-      "road-ref": { "text-color": P.refText, "text-halo-color": P.refHalo },
+      // shield text: white on blue motorway shields, dark on yellow/white ones – in both themes
+      "road-ref": { "text-color": ["case", ["==", ["slice", ["get", "ref"], 0, 1], "A"], "#ffffff", "#111111"], "text-halo-width": 0 },
       "me-accuracy": { "circle-color": P.route },
       "place-label": { "text-color": ["match", ["get", "class"], ["city", "town"], P.place, P.placeMinor], "text-halo-color": P.bg },
       "traffic-dot": { "circle-stroke-color": P.bg },
