@@ -276,7 +276,9 @@
     const pad = Math.min(3, d / 111320 * 0.35);
     const s = Math.min(from[1], to[1]) - pad, n = Math.max(from[1], to[1]) + pad;
     const w = Math.min(from[0], to[0]) - pad * 1.6, e = Math.max(from[0], to[0]) + pad * 1.6;
-    const q = `[out:json][timeout:40];way["route"="ferry"]["motor_vehicle"!="no"]["motorcar"!="no"](if: length() > 15000)(${s.toFixed(3)},${w.toFixed(3)},${n.toFixed(3)},${e.toFixed(3)});out tags geom;`;
+    // only lines explicitly open to cars (passenger-only boats, e.g. to Helgoland, are left out)
+    const bb = `(if: length() > 15000)(${s.toFixed(3)},${w.toFixed(3)},${n.toFixed(3)},${e.toFixed(3)})`;
+    const q = `[out:json][timeout:40];(way["route"="ferry"]["motor_vehicle"="yes"]${bb};way["route"="ferry"]["motorcar"="yes"]${bb};);out tags geom;`;
     const j = await TopoTrails.overpass(q);
     const cands = [];
     for (const el of (j && j.elements) || []) {
