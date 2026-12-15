@@ -38,7 +38,7 @@ jobs:
         run: |
           # spaces / line breaks from copy & paste are dropped before decoding
           printf %s "$KS_B64" | tr -d ' \n\r\t' > "$RUNNER_TEMP/ks.b64"
-          echo "base64 length: $(wc -c < "$RUNNER_TEMP/ks.b64") (expected 3576)"
+          echo "base64 length: $(wc -c < "$RUNNER_TEMP/ks.b64") (expected 3432)"
           base64 -d "$RUNNER_TEMP/ks.b64" > "$RUNNER_TEMP/release.jks"
           echo "keystore bytes: $(wc -c < "$RUNNER_TEMP/release.jks")"
           echo "TOPO_KEYSTORE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
